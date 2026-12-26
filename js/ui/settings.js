@@ -1,281 +1,237 @@
 import { getTranslations } from '../i18n/index.js';
 import {
+  authorizedResetAccessMode,
   downloadJsonFile,
   exportLocalBackup,
-  resetRegulatoryRulesToDefault,
   restoreLocalBackup,
-  saveRegulatoryRules,
   saveSettings,
-  validateBackupPayload,
 } from '../db/storage.js';
 import { buildWhatsAppRegistrationUrl } from '../utils/whatsapp.js';
 import { ICONS } from '../utils/icons.js';
 import { escapeHtml, showToast, state } from './store.js';
+import { renderConfirmModal } from './firstLaunch.js';
 
+/**
+ * Normal User Settings — STRICTLY limited to 4 sections per Master Spec Section 6:
+ *   1. Language (English / हिन्दी)
+ *   2. Access Mode information (locked per installation; change requires authorized reset)
+ *   3. Backup & Restore Data
+ *   4. Voluntary Registration & Share Data (manual WhatsApp send)
+ *
+ * NO regulatory rules editor, AR business WhatsApp config, DB admin, or evidence
+ * management is exposed to ordinary users.
+ */
 export function renderSettingsView(container, actions) {
   const paint = () => {
     const lang = state.settings.language;
     const t = getTranslations(lang);
-    const reg = state.settings.registration || {
+    const s = state.settings;
+    const reg = s.registration || {
       name: '',
-      role: state.settings.mode,
+      role: s.mode === 'farmer' ? 'farmer' : 'vet',
       mobile: '',
       email: '',
       district: '',
       marketingConsent: false,
     };
-    const lastBackupStr = state.settings.lastBackupAt
-      ? new Date(state.settings.lastBackupAt).toLocaleString(lang === 'hi' ? 'hi-IN' : 'en-IN')
-      : t.neverBackedUp;
 
     container.innerHTML = `
       <div class="card">
         <h2>${escapeHtml(t.settingsTitle)}</h2>
-        <div class="field" style="margin-top:12px;">
-          <label>${escapeHtml(t.switchLanguage)}</label>
-          <div class="yn-row">
-            <button type="button" class="yn-btn ${lang === 'en' ? 'active' : ''}" data-set-lang="en">English</button>
-            <button type="button" class="yn-btn ${lang === 'hi' ? 'active' : ''}" data-set-lang="hi">हिन्दी</button>
-          </div>
-        </div>
-        <div class="field" style="margin-bottom:0;">
-          <label>${escapeHtml(t.switchMode)}</label>
-          <div class="yn-row">
-            <button type="button" class="yn-btn ${state.settings.mode === 'vet' ? 'active' : ''}" data-set-mode="vet">${escapeHtml(t.modeVetShort)}</button>
-            <button type="button" class="yn-btn ${state.settings.mode === 'farmer' ? 'active' : ''}" data-set-mode="farmer">${escapeHtml(t.modeFarmerShort)}</button>
-          </div>
+      </div>
+
+      <!-- 1. Language -->
+      <div class="card">
+        <div class="card-title" style="margin-bottom:8px;">${ICONS.globe(18)} ${escapeHtml(t.languageSetting)}</div>
+        <div class="yn-row">
+          <button type="button" class="yn-btn ${s.language === 'en' ? 'active' : ''}" data-set-lang="en">English</button>
+          <button type="button" class="yn-btn ${s.language === 'hi' ? 'active' : ''}" data-set-lang="hi">हिन्दी</button>
         </div>
       </div>
 
+      <!-- 2. Access Mode Information (Locked per installation) -->
       <div class="card">
-        <div class="card-title" style="margin-bottom:6px;">${ICONS.save(18)} ${escapeHtml(t.backupTitle)}</div>
-        <p class="small" style="margin-bottom:8px;">${escapeHtml(t.backupDesc)}</p>
-        <p class="small" style="margin-bottom:10px;"><strong>${escapeHtml(t.lastBackupLabel)}</strong> ${escapeHtml(lastBackupStr)}</p>
-        <div class="btn-row">
-          <button type="button" class="btn btn-primary btn-sm" id="bk-export">
-            ${ICONS.download(16)} ${escapeHtml(t.exportBackupBtn)}
-          </button>
-          <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-            ${ICONS.upload(16)} ${escapeHtml(t.importBackupBtn)}
-            <input type="file" accept="application/json,.json" class="sr-only" id="bk-import" />
-          </label>
+        <div class="card-title" style="margin-bottom:6px;">${ICONS.shield(18)} ${escapeHtml(t.accessModeInfoTitle)}</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <span class="badge badge-blue" style="font-size:0.86rem;padding:5px 12px;">
+            ${escapeHtml(s.mode === 'farmer' ? t.farmerMode : t.vetMode)}
+          </span>
+          <span class="badge badge-teal">${escapeHtml(t.accessModeLockedBadge)}</span>
         </div>
-        <div class="alert alert-warn" style="margin-top:10px;margin-bottom:0;font-size:0.79rem;">
+        <p class="small" style="margin:0 0 10px;">${escapeHtml(t.accessModeLockedDesc)}</p>
+        <button type="button" class="btn btn-outline btn-sm" id="set-request-mode-reset">
+          ${escapeHtml(t.authorizedModeResetBtn)}
+        </button>
+      </div>
+
+      <!-- 3. Backup & Restore Data -->
+      <div class="card">
+        <div class="card-title" style="margin-bottom:6px;">${ICONS.database(18)} ${escapeHtml(t.backupTitle)}</div>
+        <div class="alert alert-warn" style="font-size:0.8rem;padding:8px 10px;">
           ${ICONS.alert(16)}
-          <span>${escapeHtml(t.localStorageNoticeBody)}</span>
+          <span>${escapeHtml(t.backupWarning)}</span>
+        </div>
+        <p class="small" style="margin-bottom:10px;">
+          ${escapeHtml(t.lastBackupLabel)}:
+          <strong>${s.lastBackupAt ? escapeHtml(new Date(s.lastBackupAt).toLocaleString(lang === 'hi' ? 'hi-IN' : 'en-IN')) : escapeHtml(t.never)}</strong>
+        </p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary btn-sm" id="set-export-backup">
+            ${ICONS.download(15)} ${escapeHtml(t.exportBackupBtn)}
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" id="set-restore-trigger">
+            ${ICONS.plus(15)} ${escapeHtml(t.restoreBackupBtn)}
+          </button>
+          <input id="set-restore-input" type="file" accept="application/json,.json" style="display:none;" />
         </div>
       </div>
 
+      <!-- 4. Voluntary Registration & Share Data -->
       <div class="card">
-        <div class="card-title" style="margin-bottom:6px;">${ICONS.message(18)} ${escapeHtml(t.whatsappConfigTitle)}</div>
-        <p class="small" style="margin-bottom:8px;">${escapeHtml(t.whatsappConfigHelper)}</p>
-        <div style="display:flex;gap:8px;">
-          <input id="set-wa-num" class="input" type="tel" inputmode="numeric" placeholder="91XXXXXXXXXX" value="${escapeHtml(state.settings.arWhatsAppNumber || '')}" />
-          <button type="button" class="btn btn-primary btn-sm" id="set-wa-save" style="flex-shrink:0;">${escapeHtml(t.saveSettings)}</button>
-        </div>
-      </div>
+        <div class="card-title" style="margin-bottom:6px;">${ICONS.messageCircle(18)} ${escapeHtml(t.registrationTitle)}</div>
+        <p class="small" style="margin-bottom:10px;">${escapeHtml(t.registrationDesc)}</p>
 
-      <div class="card">
-        <div class="card-title" style="margin-bottom:4px;">${ICONS.message(18)} ${escapeHtml(t.regTitle)}</div>
-        <p class="small" style="margin-bottom:10px;">${escapeHtml(t.regSubtitle)}</p>
         <div class="field">
           <label for="reg-name">${escapeHtml(t.regName)}</label>
-          <input id="reg-name" class="input" type="text" value="${escapeHtml(reg.name || '')}" />
+          <input id="reg-name" class="input" type="text" value="${escapeHtml(reg.name)}" />
         </div>
         <div class="grid-2">
           <div class="field">
             <label for="reg-role">${escapeHtml(t.regRole)}</label>
             <select id="reg-role" class="select">
-              <option value="vet" ${reg.role === 'vet' ? 'selected' : ''}>${escapeHtml(t.modeVetShort)}</option>
-              <option value="farmer" ${reg.role === 'farmer' ? 'selected' : ''}>${escapeHtml(t.modeFarmerShort)}</option>
+              <option value="vet" ${reg.role === 'vet' ? 'selected' : ''}>${escapeHtml(t.vetMode)}</option>
+              <option value="farmer" ${reg.role === 'farmer' ? 'selected' : ''}>${escapeHtml(t.farmerMode)}</option>
             </select>
           </div>
           <div class="field">
             <label for="reg-mobile">${escapeHtml(t.regMobile)}</label>
-            <input id="reg-mobile" class="input" type="tel" inputmode="tel" value="${escapeHtml(reg.mobile || '')}" />
+            <input id="reg-mobile" class="input" type="tel" inputmode="tel" value="${escapeHtml(reg.mobile)}" />
           </div>
         </div>
         <div class="grid-2">
           <div class="field">
             <label for="reg-email">${escapeHtml(t.regEmail)}</label>
-            <input id="reg-email" class="input" type="email" value="${escapeHtml(reg.email || '')}" />
+            <input id="reg-email" class="input" type="email" value="${escapeHtml(reg.email)}" />
           </div>
           <div class="field">
             <label for="reg-district">${escapeHtml(t.regDistrict)}</label>
-            <input id="reg-district" class="input" type="text" placeholder="${escapeHtml(t.regDistrictPlaceholder)}" value="${escapeHtml(reg.district || '')}" />
+            <input id="reg-district" class="input" type="text" value="${escapeHtml(reg.district)}" />
           </div>
         </div>
-        <button type="button" class="choice-tile ${reg.marketingConsent ? 'selected' : ''}" id="reg-consent-btn" style="margin-bottom:12px;">
+
+        <button type="button" class="choice-tile ${reg.marketingConsent ? 'selected' : ''}" id="reg-consent-btn" style="margin-bottom:10px;">
           <span class="check-box">${reg.marketingConsent ? ICONS.check(14) : ''}</span>
-          <span style="font-size:0.83rem;">${escapeHtml(t.regConsent)}</span>
+          <span style="font-size:0.84rem;">${escapeHtml(t.regMarketingConsent)}</span>
         </button>
-        <button type="button" class="btn btn-teal btn-block" id="reg-wa-btn">
-          ${ICONS.message(18)} ${escapeHtml(t.shareWhatsAppBtn)}
+
+        <button type="button" class="btn btn-teal btn-block" id="reg-share-wa">
+          ${ICONS.messageCircle(18)} ${escapeHtml(t.shareMyDetailsBtn)}
         </button>
-      </div>
-
-      <div class="card">
-        <div class="card-title-row">
-          <div class="card-title">${ICONS.shield(18)} ${escapeHtml(t.regRulesTitle)}</div>
-          <button type="button" class="btn btn-outline btn-sm" id="rules-reset-btn">${escapeHtml(t.resetDefaultRules)}</button>
-        </div>
-        <p class="small" style="margin-bottom:8px;">${escapeHtml(t.regRulesSubtitle)}</p>
-
-        <div id="rules-list">
-          ${state.regulatoryRules
-            .map(
-              (r, idx) => `
-            <div class="switch-row">
-              <div style="flex:1;">
-                <div style="font-weight:700;font-size:0.86rem;color:var(--blue-900);">${escapeHtml(r.substanceOrClass)}</div>
-                <div class="small">${escapeHtml(r.orderReference)}</div>
-              </div>
-              <button type="button" class="btn btn-sm ${r.active ? 'btn-teal' : 'btn-outline'}" data-toggle-rule="${idx}">
-                ${r.active ? escapeHtml(t.ruleActive) : 'OFF'}
-              </button>
-            </div>`
-            )
-            .join('')}
-        </div>
-
-        <div class="sub-card" style="margin-top:10px;margin-bottom:0;">
-          <div class="sub-card-head">${escapeHtml(t.addRuleBtn)}</div>
-          <div class="field">
-            <input id="new-rule-ref" class="input" type="text" placeholder="${escapeHtml(t.ruleOrderRef)}" />
-          </div>
-          <div class="field">
-            <input id="new-rule-sub" class="input" type="text" placeholder="${escapeHtml(t.ruleSubstance)}" />
-          </div>
-          <div class="field">
-            <input id="new-rule-kw" class="input" type="text" placeholder="${escapeHtml(t.ruleKeywords)}" />
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="add-rule-btn">${ICONS.plus(15)} ${escapeHtml(t.addRuleBtn)}</button>
-        </div>
+        <p class="small" style="margin-top:6px;">${escapeHtml(t.whatsappManualNotice)}</p>
+        ${
+          !s.arWhatsAppNumber
+            ? `<div class="alert alert-info" style="font-size:0.78rem;padding:7px 9px;margin-top:6px;margin-bottom:0;">
+                 ${ICONS.info(15)}
+                 <span>${escapeHtml(t.whatsappNotConfiguredUserMsg)}</span>
+               </div>`
+            : ''
+        }
       </div>
     `;
 
-    // Language & Mode
+    // 1. Language
     container.querySelectorAll('[data-set-lang]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         state.settings.language = btn.getAttribute('data-set-lang');
         await saveSettings(state.settings);
-        actions.rerenderAll();
-      });
-    });
-    container.querySelectorAll('[data-set-mode]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        state.settings.mode = btn.getAttribute('data-set-mode');
-        await saveSettings(state.settings);
-        actions.rerenderAll();
-      });
-    });
-
-    // Backup export / restore
-    container.querySelector('#bk-export')?.addEventListener('click', async () => {
-      const payload = await exportLocalBackup();
-      const stamp = new Date().toISOString().slice(0, 10);
-      downloadJsonFile(payload, `AR-Mastitis-Pro-Backup-${stamp}.json`);
-      await actions.refreshData();
-      showToast(t.backupSuccess);
-      paint();
-    });
-
-    container.querySelector('#bk-import')?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const json = JSON.parse(text);
-        if (!validateBackupPayload(json)) throw new Error('bad');
-        await restoreLocalBackup(json);
-        await actions.refreshData();
-        showToast(t.restoreSuccess);
-        actions.rerenderAll();
-      } catch {
-        showToast(t.restoreError, 3500);
-      }
-    });
-
-    // WhatsApp number config
-    container.querySelector('#set-wa-save')?.addEventListener('click', async () => {
-      state.settings.arWhatsAppNumber = container.querySelector('#set-wa-num')?.value.trim() || '';
-      await saveSettings(state.settings);
-      showToast(t.settingsSaved);
-    });
-
-    // Voluntary registration fields
-    let draftReg = { ...reg };
-    const syncReg = () => {
-      draftReg.name = container.querySelector('#reg-name')?.value || '';
-      draftReg.role = container.querySelector('#reg-role')?.value || state.settings.mode;
-      draftReg.mobile = container.querySelector('#reg-mobile')?.value || '';
-      draftReg.email = container.querySelector('#reg-email')?.value || '';
-      draftReg.district = container.querySelector('#reg-district')?.value || '';
-    };
-    container.querySelector('#reg-consent-btn')?.addEventListener('click', async () => {
-      syncReg();
-      draftReg.marketingConsent = !draftReg.marketingConsent;
-      state.settings.registration = draftReg;
-      await saveSettings(state.settings);
-      paint();
-    });
-    container.querySelector('#reg-wa-btn')?.addEventListener('click', async () => {
-      syncReg();
-      state.settings.registration = { ...draftReg, preparedAt: new Date().toISOString() };
-      await saveSettings(state.settings);
-      const num = container.querySelector('#set-wa-num')?.value.trim() || state.settings.arWhatsAppNumber;
-      const url = buildWhatsAppRegistrationUrl(num, draftReg);
-      if (!url) {
-        showToast(t.whatsappNotConfigured, 3500);
-        return;
-      }
-      window.open(url, '_blank', 'noopener,noreferrer');
-      showToast(t.whatsappPreviewReady, 3500);
-    });
-
-    // Regulatory rules toggle / add / reset (recheck compliance immediately!)
-    container.querySelectorAll('[data-toggle-rule]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const idx = Number(btn.getAttribute('data-toggle-rule'));
-        if (!state.regulatoryRules[idx]) return;
-        state.regulatoryRules[idx].active = !state.regulatoryRules[idx].active;
-        await saveRegulatoryRules(state.regulatoryRules);
-        await actions.refreshData();
+        actions.rerenderShell();
         paint();
       });
     });
 
-    container.querySelector('#add-rule-btn')?.addEventListener('click', async () => {
-      const ref = container.querySelector('#new-rule-ref')?.value.trim();
-      const sub = container.querySelector('#new-rule-sub')?.value.trim();
-      const kwRaw = container.querySelector('#new-rule-kw')?.value.trim();
-      if (!sub || !kwRaw) return;
-      const keywords = kwRaw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-      state.regulatoryRules.push({
-        id: `custom_rule_${Date.now()}`,
-        orderReference: ref || 'Custom Local Amendment',
-        effectiveDate: new Date().toISOString().slice(0, 10),
-        scope: 'milch_animals_prohibited',
-        substanceOrClass: sub,
-        matchMedicineIds: [],
-        matchKeywords: keywords,
-        descriptionEn: `Restricted by custom regulatory rule: ${ref || sub}.`,
-        descriptionHi: `कस्टम नियामक नियम द्वारा प्रतिबंधित: ${ref || sub}।`,
-        sourceId: 'gazette_so_3224e',
-        active: true,
-        editable: true,
+    // 2. Authorized access mode reset (NO unrestricted toggle!)
+    container.querySelector('#set-request-mode-reset')?.addEventListener('click', () => {
+      const targetMode = state.settings.mode === 'farmer' ? 'vet' : 'farmer';
+      renderConfirmModal({
+        title: t.authorizedModeResetTitle,
+        body: t.authorizedModeResetBody.replace('{mode}', targetMode === 'farmer' ? t.farmerMode : t.vetMode),
+        confirmLabel: t.confirmResetModeBtn,
+        cancelLabel: t.cancel,
+        onConfirm: async () => {
+          state.settings = await authorizedResetAccessMode(targetMode);
+          actions.rerenderShell();
+          showToast(t.accessModeUpdatedToast);
+          paint();
+        },
       });
-      await saveRegulatoryRules(state.regulatoryRules);
-      await actions.refreshData();
-      showToast(t.settingsSaved);
+    });
+
+    // 3. Backup & Restore
+    container.querySelector('#set-export-backup')?.addEventListener('click', async () => {
+      const payload = await exportLocalBackup();
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadJsonFile(payload, `AR-Mastitis-Pro-Backup-${stamp}.json`);
+      state.settings = { ...state.settings, lastBackupAt: payload.exportedAt };
+      showToast(t.backupExported);
       paint();
     });
 
-    container.querySelector('#rules-reset-btn')?.addEventListener('click', async () => {
-      state.regulatoryRules = await resetRegulatoryRulesToDefault();
-      await actions.refreshData();
-      showToast(t.settingsSaved);
+    container.querySelector('#set-restore-trigger')?.addEventListener('click', () => {
+      const inp = container.querySelector('#set-restore-input');
+      if (inp) { inp.value = ''; inp.click(); }
+    });
+
+    container.querySelector('#set-restore-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        const res = await restoreLocalBackup(data);
+        await actions.refreshData();
+        showToast(`${t.backupRestored}: ${res.animalsRestored} animals, ${res.casesRestored} cases`);
+        paint();
+      } catch {
+        showToast(t.backupInvalid);
+      }
+      e.target.value = '';
+    });
+
+    // 4. Voluntary Registration
+    const readReg = () => ({
+      name: container.querySelector('#reg-name')?.value.trim() || '',
+      role: container.querySelector('#reg-role')?.value || 'vet',
+      mobile: container.querySelector('#reg-mobile')?.value.trim() || '',
+      email: container.querySelector('#reg-email')?.value.trim() || '',
+      district: container.querySelector('#reg-district')?.value.trim() || '',
+      marketingConsent: Boolean(reg.marketingConsent),
+    });
+
+    container.querySelector('#reg-consent-btn')?.addEventListener('click', () => {
+      const current = readReg();
+      current.marketingConsent = !current.marketingConsent;
+      state.settings.registration = current;
       paint();
+    });
+
+    container.querySelector('#reg-share-wa')?.addEventListener('click', async () => {
+      const current = readReg();
+      if (!current.name || !current.mobile) {
+        showToast(t.regNameMobileRequired);
+        return;
+      }
+      state.settings.registration = current;
+      await saveSettings(state.settings);
+      if (!state.settings.arWhatsAppNumber) {
+        showToast(t.whatsappNotConfiguredUserMsg, 3500);
+        return;
+      }
+      const url = buildWhatsAppRegistrationUrl(state.settings.arWhatsAppNumber, current);
+      if (!url) {
+        showToast(t.whatsappNotConfiguredUserMsg, 3500);
+        return;
+      }
+      window.open(url, '_blank', 'noopener,noreferrer');
     });
   };
 

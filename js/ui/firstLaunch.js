@@ -95,6 +95,7 @@ export function renderFirstLaunchModal(onComplete) {
         ...state.settings,
         language: chosenLang,
         mode: chosenMode,
+        accessModeLocked: true,
         disclaimerAccepted: true,
         disclaimerAcceptedAt: new Date().toISOString(),
         onboardingComplete: true,

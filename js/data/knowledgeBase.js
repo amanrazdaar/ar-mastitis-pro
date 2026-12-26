@@ -119,4 +119,35 @@ export const DISEASE_KNOWLEDGE_BASE = {
       'किसी छिपे संक्रमण को जांचने के लिए CMT/SCC व कल्चर कराएं। केवल फाइब्रोसिस वाले थन पर अनावश्यक एंटीबायोटिक न दें।',
     sourceIds: ['msd_overview', 'msd_cattle'],
   },
+  mixed_infection_suspected: {
+    id: 'mixed_infection_suspected',
+    nameEn: 'Possible Mixed Infection / Uncertain Mastitis',
+    nameHi: 'संभावित मिश्रित संक्रमण / अनिश्चित थनैला',
+    category: 'active_clinical',
+    summaryEn:
+      'Overlapping or atypical clinical findings (or laboratory mixed growth) involving more than one possible pathogen group. Regional Haryana studies document mixed infections in a substantial share of referred cases.',
+    summaryHi:
+      'ओवरलैपिंग या असामान्य नैदानिक लक्षण (या लैब में मिश्रित वृद्धि) जो एक से अधिक संभावित रोगाणु समूह दर्शाते हैं। हरियाणा के अध्ययनों में मिश्रित संक्रमण भी दर्ज हैं।',
+    nextStepEn:
+      'Perform aseptic quarter milk culture and antibiotic sensitivity testing before choosing targeted therapy.',
+    nextStepHi:
+      'लक्षित उपचार चुनने से पहले स्वच्छ दूध नमूने का कल्चर व सेंसिटिविटी टेस्ट कराएं।',
+    sourceIds: ['msd_cattle', 'icar_haryana_2024'],
+  },
+  insufficient_information: {
+    id: 'insufficient_information',
+    nameEn: 'Insufficient Clinical Information',
+    nameHi: 'अपर्याप्त नैदानिक जानकारी',
+    category: 'incomplete',
+    summaryEn:
+      'Information from four independent clinical groups (Milk appearance, Udder examination, General condition, and Pattern/Duration/Affected quarters) is required before generating a preliminary pathogen assessment.',
+    summaryHi:
+      'प्रारंभिक रोगाणु अनुमान से पहले चार स्वतंत्र नैदानिक समूहों (दूध का रंग-रूप, थन की जांच, सामान्य स्थिति, और पैटर्न/अवधि/प्रभावित थन) की जानकारी आवश्यक है।',
+    nextStepEn:
+      'Return to Step 1 and complete the missing examination groups. If the animal shows emergency signs (recumbency, marked dehydration, severe weakness, cold/discolored udder skin, or rapid deterioration), report them immediately for the emergency pathway.',
+    nextStepHi:
+      'चरण 1 पर लौटें और छूटी हुई जांच श्रेणियां भरें। यदि पशु में आपातकालीन लक्षण हों तो उन्हें तुरंत दर्ज करें।',
+    sourceIds: ['msd_cattle', 'india_svtg'],
+  },
 };
+

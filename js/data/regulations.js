@@ -237,17 +237,23 @@ export function checkRegulatoryRestriction(medicineId, medicineName, activeIngre
 }
 
 export function isMedicineEligibleForRecommendation(med, rules) {
-  if (!med) return false;
+  if (!med || med.active === false) return false;
   if (med.regulatoryStatus === 'prohibited_so_3224e' || med.regulatoryStatus === 'prohibited_other_india') {
     return false;
   }
   const hit = checkRegulatoryRestriction(
     med.id,
-    `${med.nameEn || ''} ${med.nameHi || ''}`,
+    `${med.brand || ''} ${med.nameEn || ''} ${med.nameHi || ''}`,
     med.activeIngredients || [],
     rules
   );
   return !hit;
+}
+
+export function isMedicineEligibleForAutoRecommendation(med, rules) {
+  if (!isMedicineEligibleForRecommendation(med, rules)) return false;
+  if (med.verificationStatus === 'UNVERIFIED' || med.legalEligibility === 'not_verified') return false;
+  return true;
 }
 
 /**
@@ -257,29 +263,40 @@ export function isMedicineEligibleForRecommendation(med, rules) {
 export function recheckDatabaseCompliance(medicines, rules) {
   const eligibleIds = new Set();
   const restrictedIds = new Set();
+  const unverifiedIds = new Set();
   const detailsById = {};
 
   for (const med of medicines || []) {
     const hit = checkRegulatoryRestriction(
       med.id,
-      `${med.nameEn || ''} ${med.nameHi || ''}`,
+      `${med.brand || ''} ${med.nameEn || ''} ${med.nameHi || ''}`,
       med.activeIngredients || [],
       rules
     );
     const staticallyProhibited =
       med.regulatoryStatus === 'prohibited_so_3224e' ||
-      med.regulatoryStatus === 'prohibited_other_india';
+      med.regulatoryStatus === 'prohibited_other_india' ||
+      med.legalEligibility === 'prohibited';
 
     if (hit || staticallyProhibited) {
       restrictedIds.add(med.id);
       detailsById[med.id] = {
         eligible: false,
+        status: 'prohibited',
         ruleId: hit ? hit.id : med.regulatoryStatus,
         orderReference: hit ? hit.orderReference : 'Indian Veterinary Regulation',
       };
+    } else if (med.verificationStatus === 'UNVERIFIED' || med.legalEligibility === 'not_verified') {
+      unverifiedIds.add(med.id);
+      detailsById[med.id] = {
+        eligible: false,
+        status: 'not_verified',
+        ruleId: null,
+        orderReference: 'NOT VERIFIED — verify active ingredients & label',
+      };
     } else {
       eligibleIds.add(med.id);
-      detailsById[med.id] = { eligible: true, ruleId: null, orderReference: null };
+      detailsById[med.id] = { eligible: true, status: 'eligible', ruleId: null, orderReference: null };
     }
   }
 
@@ -287,8 +304,10 @@ export function recheckDatabaseCompliance(medicines, rules) {
     checkedAt: new Date().toISOString(),
     eligibleCount: eligibleIds.size,
     restrictedCount: restrictedIds.size,
+    unverifiedCount: unverifiedIds.size,
     eligibleIds,
     restrictedIds,
+    unverifiedIds,
     detailsById,
   };
 }

@@ -1,5 +1,10 @@
-import { DEFAULT_SETTINGS } from '../db/storage.js';
+import { DEFAULT_CLINICAL_RULE_CONFIG, DEFAULT_SETTINGS } from '../db/storage.js';
 import { DEFAULT_REGULATORY_RULES } from '../data/regulations.js';
+import {
+  DEFAULT_PREVALENCE,
+  DEFAULT_SENSITIVITY,
+  DEFAULT_STUDIES,
+} from '../data/evidenceDb.js';
 
 export function createEmptyDraft(prefillAnimal = null) {
   return {
@@ -13,6 +18,7 @@ export function createEmptyDraft(prefillAnimal = null) {
       lactationNumber: prefillAnimal?.lactationNumber ?? '',
       calvingDate: prefillAnimal?.calvingDate || '',
       lactationStatus: prefillAnimal?.lactationStatus || 'lactating',
+      state: prefillAnimal?.state || 'Haryana',
     },
     symptoms: {
       duration: 'd_1_3',
@@ -27,6 +33,7 @@ export function createEmptyDraft(prefillAnimal = null) {
     hadPreviousAntibiotics: false,
     previousAntibiotics: [],
     culture: {
+      status: 'no', // 'no' | 'yes' | 'pending'
       performed: false,
       noGrowth: false,
       organismIdentified: '',
@@ -38,6 +45,7 @@ export function createEmptyDraft(prefillAnimal = null) {
       labDate: '',
       labName: '',
       labReportImage: null,
+      labReportPdf: null, // { name, sizeBytes, dataUrl }
     },
     alternativeTreatments: [],
     notes: '',
@@ -45,13 +53,20 @@ export function createEmptyDraft(prefillAnimal = null) {
 }
 
 export const state = {
-  route: 'home', // home | step1 | step2 | step3 | history | settings | about
+  route: 'home', // home | step1 | step2 | step3 | history | settings | about | cultureUpdate | admin
   settings: { ...DEFAULT_SETTINGS },
   regulatoryRules: DEFAULT_REGULATORY_RULES.map((r) => ({ ...r })),
+  clinicalRuleConfig: { ...DEFAULT_CLINICAL_RULE_CONFIG, weights: { ...DEFAULT_CLINICAL_RULE_CONFIG.weights } },
+  evidenceDb: {
+    studies: DEFAULT_STUDIES.map((s) => ({ ...s })),
+    prevalence: DEFAULT_PREVALENCE.map((p) => ({ ...p })),
+    sensitivity: DEFAULT_SENSITIVITY.map((r) => ({ ...r })),
+  },
   animals: [],
   cases: [],
   draft: createEmptyDraft(),
-  activeCaseRecord: null, // CaseRecord currently displayed on Step 3
+  activeCaseRecord: null,
+  cultureUpdateCaseId: null,
   historySearch: '',
   historySpeciesFilter: 'all',
   toastMessage: '',

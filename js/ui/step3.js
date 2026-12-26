@@ -1,315 +1,376 @@
 import { DISEASE_KNOWLEDGE_BASE } from '../data/knowledgeBase.js';
 import { RESEARCH_SOURCES } from '../data/researchSources.js';
+import {
+  VERIFY_PRODUCT_MSG_EN,
+  VERIFY_PRODUCT_MSG_HI,
+  formatMedicineName,
+} from '../data/medicines.js';
 import { getTranslations } from '../i18n/index.js';
 import { exportCasePdf } from '../utils/pdfExport.js';
 import { ICONS } from '../utils/icons.js';
 import { escapeHtml, showToast, state } from './store.js';
 import { renderStepperHtml } from './step1.js';
 
+function getResultStatusClass(status) {
+  if (status === 'LAB CONFIRMED') return 'badge-teal';
+  if (status === 'CULTURE PENDING') return 'badge-amber';
+  return 'badge-blue';
+}
+
+function getSeverityBadgeClass(severity) {
+  if (severity === 'emergency') return 'badge-emergency';
+  if (severity === 'severe') return 'badge-severe';
+  if (severity === 'moderate') return 'badge-moderate';
+  return 'badge-mild';
+}
+
 export function renderStep3(container, actions) {
   const lang = state.settings.language;
-  const mode = state.settings.mode;
+  const isHi = lang === 'hi';
   const t = getTranslations(lang);
+  const mode = state.settings.mode;
   const record = state.activeCaseRecord;
 
   if (!record) {
-    actions.navigate('step1');
+    container.innerHTML = `<div class="card"><p>${escapeHtml(t.noResults)}</p><button type="button" class="btn btn-primary" id="s3-go1">${escapeHtml(t.startNewExam)}</button></div>`;
+    container.querySelector('#s3-go1')?.addEventListener('click', () => actions.startNewExam());
     return;
   }
 
-  const d = record.diagnosis;
-  const plan = record.treatmentPlan;
-  const primary = DISEASE_KNOWLEDGE_BASE[d.primaryCondition];
+  const d = record.diagnosis || {};
+  const tx = record.treatmentPlan || {};
+  const disease = DISEASE_KNOWLEDGE_BASE[d.primaryCondition];
+  const verifyMsg = isHi ? VERIFY_PRODUCT_MSG_HI : VERIFY_PRODUCT_MSG_EN;
+  const regEv = d.regionalEvidence;
+  const comparison = record.cultureComparison;
 
-  const primaryTitle = primary ? (lang === 'hi' ? primary.nameHi : primary.nameEn) : d.primaryCondition;
-  const primarySummary = primary ? (lang === 'hi' ? primary.summaryHi : primary.summaryEn) : '';
-  const primaryNext = primary ? (lang === 'hi' ? primary.nextStepHi : primary.nextStepEn) : '';
+  const paint = () => {
+    container.innerHTML = `
+      ${renderStepperHtml(3, t)}
 
-  const allSources = Array.from(
-    new Set([...(d.sourceIds || []), ...(plan.recommendations || []).flatMap((r) => r.sourceIds || [])])
-  )
-    .map((id) => RESEARCH_SOURCES[id])
-    .filter(Boolean);
-
-  container.innerHTML = `
-    ${renderStepperHtml(3, t)}
-
-    ${
-      d.isEmergency
-        ? `<div class="emergency-banner" role="alert">
-             <h3>${ICONS.alert(22)} ${escapeHtml(t.sev_emergency.toUpperCase())}</h3>
-             ${(lang === 'hi' ? plan.emergencyWarningsHi : plan.emergencyWarningsEn)
-               .map((w) => `<p style="margin:4px 0;font-weight:700;font-size:0.9rem;">${escapeHtml(w)}</p>`)
-               .join('')}
-           </div>`
-        : plan.immAloneInadequate
-        ? `<div class="alert alert-danger" role="alert">
-             ${ICONS.alert(18)}
-             <span><strong>${escapeHtml(t.immAloneWarning)}</strong></span>
-           </div>`
-        : ''
-    }
-
-    <div class="diag-card sev-${d.severity}">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="diag-label">${escapeHtml(t.primaryConditionTitle)}</span>
-        <span class="badge badge-${d.severity}">${escapeHtml(t[`sev_${d.severity}`])}</span>
-      </div>
-      <div class="diag-headline">${escapeHtml(primaryTitle)}</div>
-      <p class="muted" style="margin-bottom:6px;">${escapeHtml(primarySummary)}</p>
-      <p style="font-size:0.86rem;font-weight:700;color:var(--blue-900);margin:0;">${escapeHtml(primaryNext)}</p>
-
-      <div class="badge-row">
-        <span class="badge badge-blue">${escapeHtml(t.caseIdLabel)}: ${escapeHtml(record.caseNumber)}</span>
-        <span class="badge badge-blue">${escapeHtml(record.animal.animalId || '—')} · ${escapeHtml(t[record.animal.species])}</span>
-        ${
-          d.isLabConfirmed
-            ? `<span class="badge badge-mild">${ICONS.check(12)} ${escapeHtml(t.labConfirmedBadge)}</span>`
-            : `<span class="badge badge-moderate">${ICONS.alert(12)} ${escapeHtml(t.notConfirmedBadge)}</span>`
-        }
-        ${d.isChronicTissueDamage ? `<span class="badge badge-moderate">${escapeHtml(t.chronicDamageBadge)}</span>` : ''}
-        ${d.isSystemicIllness ? `<span class="badge badge-emergency">${escapeHtml(t.systemicBadge)}</span>` : `<span class="badge badge-teal">${escapeHtml(t.localOnlyBadge)}</span>`}
-        ${d.requiresCMTOrSCC ? `<span class="badge badge-moderate">${escapeHtml(t.cmtRequiredBadge)}</span>` : ''}
-      </div>
-
-      <div class="meta-grid">
-        <div class="meta-box">
-          <div class="k">${escapeHtml(t.suspectedPathogenTitle)}</div>
-          <div class="v">${escapeHtml(t[`pg_${d.suspectedPathogen}`] || d.suspectedPathogen)}</div>
-          ${
-            !d.isLabConfirmed && d.suspectedPathogenCandidates?.length > 1
-              ? `<div class="small">${d.suspectedPathogenCandidates
-                  .map((p) => escapeHtml(t[`pg_${p}`] || p))
-                  .join(' · ')}</div>`
-              : ''
-          }
-        </div>
-        <div class="meta-box">
-          <div class="k">${escapeHtml(t.evidenceLevelTitle)}</div>
-          <div class="v">${escapeHtml(t[`ev_${d.evidenceLevel}`])}</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title" style="margin-bottom:8px;">${ICONS.stethoscope(18)} ${escapeHtml(t.differentialTitle)}</div>
       ${
-        d.differentials?.length
-          ? `<ul style="margin:0;padding-left:18px;font-size:0.9rem;">
-              ${d.differentials
-                .map((df) => {
-                  const ent = DISEASE_KNOWLEDGE_BASE[df.diseaseId];
-                  const name = ent ? (lang === 'hi' ? ent.nameHi : ent.nameEn) : df.diseaseId;
-                  const reason = lang === 'hi' ? df.reasonHi : df.reasonEn;
-                  return `<li style="margin-bottom:6px;"><strong>${escapeHtml(name)}</strong> — ${escapeHtml(reason)}</li>`;
-                })
-                .join('')}
-            </ul>`
-          : `<p class="muted" style="margin:0;">${escapeHtml(t.noDifferentials)}</p>`
+        d.isEmergency || d.emergencyOverride
+          ? `<div class="card" style="border:2px solid var(--sev-em-border);background:var(--sev-em-bg);">
+               <div class="card-title" style="color:var(--sev-em-fg);margin-bottom:6px;">
+                 ${ICONS.alert(22)} ${escapeHtml(t.emergencyBannerTitle)}
+               </div>
+               ${(isHi ? tx.emergencyWarningsHi || [] : tx.emergencyWarningsEn || [])
+                 .map((w) => `<p style="margin:0 0 6px;font-weight:700;color:var(--sev-em-fg);font-size:0.9rem;">• ${escapeHtml(w)}</p>`)
+                 .join('')}
+             </div>`
+          : ''
       }
-    </div>
 
-    <div class="card">
-      <div class="card-title" style="margin-bottom:8px;">${ICONS.flask(18)} ${escapeHtml(t.investigationsTitle)}</div>
-      <ul style="margin:0;padding-left:18px;font-size:0.9rem;">
-        ${(d.recommendedInvestigations || [])
-          .map((k) => `<li style="margin-bottom:5px;">${escapeHtml(t[k] || k)}</li>`)
-          .join('')}
-      </ul>
-    </div>
+      <!-- 1-5: Animal Details, Clinical Diagnosis, Severity, Possible Pathogen, Evidence & Status -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <span class="small" style="font-weight:700;">${escapeHtml(record.caseNumber)} · ${escapeHtml(record.animal?.animalId || '—')}</span>
+            <h2 style="margin-top:2px;">${escapeHtml(disease ? (isHi ? disease.nameHi : disease.nameEn) : d.primaryCondition)}</h2>
+          </div>
+          <span class="badge ${getSeverityBadgeClass(d.severity)}">${escapeHtml(t[`sev_${d.severity}`] || d.severity)}</span>
+        </div>
 
-    ${
-      mode === 'farmer'
-        ? `<div class="card" style="border:2px solid var(--teal-600);">
-             <div class="card-title" style="margin-bottom:8px;color:var(--teal-700);">
-               ${ICONS.shield(18)} ${escapeHtml(t.farmerSectionTitle)}
-             </div>
-             <div class="alert alert-warn" style="margin-bottom:10px;">
-               ${ICONS.alert(16)}
-               <span>${escapeHtml(t.farmerNoPrescriptionWarning)}</span>
-             </div>
-             <ul style="margin:0;padding-left:18px;font-size:0.92rem;">
-               ${(lang === 'hi' ? plan.farmerGuidanceHi : plan.farmerGuidanceEn)
-                 .map((g) => `<li style="margin-bottom:6px;">${escapeHtml(g)}</li>`)
-                 .join('')}
-             </ul>
-           </div>`
-        : `<div class="card">
-             <div class="card-title" style="margin-bottom:4px;">${ICONS.shield(18)} ${escapeHtml(t.treatmentSectionTitle)}</div>
-             <p class="small" style="font-weight:700;color:var(--blue-800);margin-bottom:8px;">${escapeHtml(t.decisionSupportNote)}</p>
-             <div class="alert ${plan.recommendationStatus === 'emergency_vet_first' ? 'alert-danger' : plan.recommendationStatus === 'lab_guided' ? 'alert-success' : 'alert-warn'}">
-               ${ICONS.info(18)}
-               <span>${escapeHtml(lang === 'hi' ? plan.summaryHi : plan.summaryEn)}</span>
-             </div>
+        <div class="badge-row" style="margin-bottom:10px;">
+          <span class="badge ${getResultStatusClass(d.resultStatus)}">${escapeHtml(d.resultStatus || 'TENTATIVE')}</span>
+          <span class="badge badge-blue">${escapeHtml(t[`conf_${d.confidenceCategory}`] || t[`ev_${d.evidenceLevel}`] || d.confidenceCategory)}</span>
+          <span class="badge badge-blue">${escapeHtml(record.animal?.species === 'buffalo' ? t.buffalo : t.cow)} · ${escapeHtml(t[`state_${d.state || record.animal?.state || 'Haryana'}`] || d.state || 'Haryana')}</span>
+        </div>
 
-             ${
-               plan.regulatoryFilteredCount > 0
-                 ? `<div class="alert alert-info" style="font-size:0.82rem;">
-                      ${ICONS.shield(16)}
-                      <span>${escapeHtml(t.regulatoryWithheldPrefix)} <strong>${plan.regulatoryFilteredCount}</strong> ${escapeHtml(t.regulatoryWithheldSuffix)}</span>
-                    </div>`
-                 : ''
-             }
+        <p style="font-size:0.9rem;margin:0 0 10px;">${escapeHtml(disease ? (isHi ? disease.summaryHi : disease.summaryEn) : '')}</p>
 
-             ${(plan.recommendations || [])
-               .map(
-                 (rec) => `
-               <div class="rx-card ${rec.rank === 'second_choice' ? 'second' : ''}">
-                 <div class="rx-header">
-                   <span class="badge ${rec.rank === 'top_choice' ? 'badge-teal' : 'badge-blue'}">
-                     ${escapeHtml(rec.rank === 'top_choice' ? t.topChoice : t.secondChoice)}
-                   </span>
-                   <span class="badge ${rec.cultureSensitivityMatch === 'sensitive' ? 'badge-mild' : 'badge-moderate'}">
-                     ${escapeHtml(t[`cm_${rec.cultureSensitivityMatch}`])}
-                   </span>
+        <div class="kv-grid">
+          <div class="kv-box">
+            <div class="kv-label">${escapeHtml(t.suspectedPathogen)}</div>
+            <div class="kv-value">${escapeHtml(t[`pg_${d.suspectedPathogen}`] || d.suspectedPathogen || '—')}</div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">${escapeHtml(t.confidenceCategoryLabel)}</div>
+            <div class="kv-value">${escapeHtml(t[`conf_${d.confidenceCategory}`] || '—')}</div>
+          </div>
+        </div>
+
+        ${
+          d.suspectedPathogenCandidates?.length > 1
+            ? `<div style="margin-top:8px;">
+                 <span class="small" style="font-weight:700;">${escapeHtml(t.possiblePathogenGroupsLabel)}:</span>
+                 <div class="badge-row" style="margin-top:4px;">
+                   ${d.suspectedPathogenCandidates
+                     .map((p) => `<span class="badge badge-blue">${escapeHtml(t[`pg_${p}`] || p)}</span>`)
+                     .join('')}
                  </div>
-                 <div class="rx-name">${escapeHtml(lang === 'hi' ? rec.medicineNameHi || rec.medicineName : rec.medicineName)}</div>
-                 <div class="rx-row"><strong>${escapeHtml(t.activeIngredientsShort)}:</strong> ${escapeHtml((rec.activeIngredients || []).join(' + '))}</div>
-                 <div class="rx-row"><strong>${escapeHtml(t.whyConsidered)}:</strong> ${escapeHtml(lang === 'hi' ? rec.rationaleHi : rec.rationaleEn)}</div>
-                 <div class="rx-row"><strong>${escapeHtml(t.organismCoverage)}:</strong> ${escapeHtml(lang === 'hi' ? rec.organismCoverageHi : rec.organismCoverageEn)}</div>
-                 <div class="rx-row"><strong>${escapeHtml(t.routeLabel)}:</strong> ${escapeHtml(t[`rt_${rec.route}`] || rec.route)}</div>
-                 <div class="rx-row"><strong>${escapeHtml(t.doseDurationLabel)}:</strong> <span style="color:var(--sev-mod-fg);font-weight:700;">${escapeHtml(lang === 'hi' ? rec.doseAndDurationHi : rec.doseAndDurationEn)}</span></div>
-                 <div class="rx-row"><strong>${escapeHtml(t.milkWithdrawalLabel)}:</strong> ${escapeHtml(lang === 'hi' ? rec.milkWithdrawalHi : rec.milkWithdrawalEn)}</div>
-                 <div class="rx-row"><strong>${escapeHtml(t.meatWithdrawalLabel)}:</strong> ${escapeHtml(lang === 'hi' ? rec.meatWithdrawalHi : rec.meatWithdrawalEn)}</div>
-                 <div class="rx-row"><strong>${escapeHtml(t.contraindicationsLabel)}:</strong> ${escapeHtml(lang === 'hi' ? rec.contraindicationsHi : rec.contraindicationsEn)}</div>
-                 ${
-                   (lang === 'hi' ? rec.cautionsHi : rec.cautionsEn)?.length
-                     ? `<div class="rx-row">
-                          <ul style="margin:2px 0;padding-left:18px;color:var(--sev-mod-fg);font-size:0.83rem;">
-                            ${(lang === 'hi' ? rec.cautionsHi : rec.cautionsEn).map((c) => `<li>${escapeHtml(c)}</li>`).join('')}
-                          </ul>
-                        </div>`
-                     : ''
-                 }
                </div>`
-               )
-               .join('')}
+            : ''
+        }
 
-             ${
-               (plan.recommendations || []).length < 2 && (lang === 'hi' ? plan.whyNotTwoChoicesHi : plan.whyNotTwoChoicesEn)
-                 ? `<div class="alert alert-warn" style="font-size:0.84rem;">
-                      ${ICONS.info(16)}
-                      <div>
-                        <strong>${escapeHtml(t.whyNotTwoTitle)}:</strong>
-                        <div style="margin-top:2px;">${escapeHtml(lang === 'hi' ? plan.whyNotTwoChoicesHi : plan.whyNotTwoChoicesEn)}</div>
-                      </div>
-                    </div>`
-                 : ''
-             }
+        ${
+          d.differentials?.length
+            ? `<div style="margin-top:12px;">
+                 <div class="small" style="font-weight:800;color:var(--blue-900);margin-bottom:4px;">${escapeHtml(t.differentialDiagnosis)}</div>
+                 ${d.differentials
+                   .map((diff) => {
+                     const dd = DISEASE_KNOWLEDGE_BASE[diff.diseaseId];
+                     return `<div class="sub-card" style="padding:8px 10px;margin-bottom:6px;">
+                       <strong>${escapeHtml(dd ? (isHi ? dd.nameHi : dd.nameEn) : diff.diseaseId)}</strong>
+                       <div class="small">${escapeHtml(isHi ? diff.reasonHi : diff.reasonEn)}</div>
+                     </div>`;
+                   })
+                   .join('')}
+               </div>`
+            : ''
+        }
 
-             <h4 style="margin:12px 0 6px;font-size:0.9rem;">${escapeHtml(t.adjunctiveTitle)}</h4>
-             <ul style="margin:0 0 10px;padding-left:18px;font-size:0.85rem;">
-               ${(lang === 'hi' ? plan.adjunctiveConsiderationsHi : plan.adjunctiveConsiderationsEn)
-                 .map((a) => `<li style="margin-bottom:4px;">${escapeHtml(a)}</li>`)
-                 .join('')}
-             </ul>
-
-             ${
-               plan.excludedMedicines?.filter((ex) => ex.reason !== 'prohibited_regulatory').length
-                 ? `<h4 style="margin:10px 0 6px;font-size:0.9rem;color:var(--sev-em-fg);">${ICONS.ban(15)} ${escapeHtml(t.excludedTitle)}</h4>
-                    ${plan.excludedMedicines
-                      .filter((ex) => ex.reason !== 'prohibited_regulatory')
-                      .map(
-                        (ex) => `<div class="sub-card" style="padding:8px 10px;margin-bottom:6px;background:#fffafa;border-color:#f5c2c2;">
-                          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                            <strong>${escapeHtml(lang === 'hi' ? ex.medicineNameHi || ex.medicineName : ex.medicineName)}</strong>
-                            <span class="badge badge-emergency">${escapeHtml(t[`ex_${ex.reason}`] || ex.reason)}</span>
-                          </div>
-                          <div class="small" style="color:#6c1d1d;margin-top:2px;">${escapeHtml(lang === 'hi' ? ex.detailHi : ex.detailEn)}</div>
-                        </div>`
-                      )
-                      .join('')}`
-                 : ''
-             }
-           </div>`
-    }
-
-    <div class="card">
-      <div class="card-title" style="margin-bottom:8px;">${ICONS.info(18)} ${escapeHtml(t.reasoningTitle)}</div>
-      <ul style="margin:0;padding-left:18px;font-size:0.86rem;">
-        ${(d.ruleExplanations || [])
-          .map((r) => `<li style="margin-bottom:6px;">${escapeHtml(lang === 'hi' ? r.textHi : r.textEn)}</li>`)
-          .join('')}
-      </ul>
-    </div>
-
-    ${
-      record.symptoms.milkPhoto1?.dataUrl || record.symptoms.milkPhoto2?.dataUrl
-        ? `<div class="card">
-             <div class="card-title" style="margin-bottom:6px;">${ICONS.image(18)} ${escapeHtml(t.milkPhotosTitle)}</div>
-             <p class="small" style="margin-bottom:8px;">${escapeHtml(t.milkPhotosWarning)}</p>
-             <div class="photo-grid">
-               ${record.symptoms.milkPhoto1?.dataUrl ? `<figure style="margin:0;"><img src="${record.symptoms.milkPhoto1.dataUrl}" class="photo-preview" alt="${escapeHtml(t.photo1Label)}" /><figcaption class="small">${escapeHtml(t.photo1Label)}</figcaption></figure>` : ''}
-               ${record.symptoms.milkPhoto2?.dataUrl ? `<figure style="margin:0;"><img src="${record.symptoms.milkPhoto2.dataUrl}" class="photo-preview" alt="${escapeHtml(t.photo2Label)}" /><figcaption class="small">${escapeHtml(t.photo2Label)}</figcaption></figure>` : ''}
-             </div>
-           </div>`
-        : ''
-    }
-
-    <div class="card">
-      <div class="card-title" style="margin-bottom:10px;">${ICONS.fileText(18)} ${escapeHtml(t.exportPdf)}</div>
-      <button type="button" class="btn btn-primary btn-block" id="s3-save-btn" style="margin-bottom:10px;">
-        ${ICONS.save(18)} ${escapeHtml(t.saveCase)}
-      </button>
-      <div class="btn-row" style="margin-bottom:8px;">
-        <button type="button" class="btn btn-teal" id="s3-pdf-share">
-          ${ICONS.share(17)} ${escapeHtml(t.sharePdf)}
-        </button>
-        <button type="button" class="btn btn-outline" id="s3-pdf-download">
-          ${ICONS.download(17)} ${escapeHtml(t.downloadPdf)}
-        </button>
+        ${
+          d.insufficientInfo
+            ? `<div style="margin-top:10px;">
+                 <button type="button" class="btn btn-primary btn-sm" id="s3-fix-step1">${ICONS.arrowLeft(14)} ${escapeHtml(t.completeStep1Btn)}</button>
+               </div>`
+            : ''
+        }
       </div>
-      <button type="button" class="btn btn-outline btn-block btn-sm" id="s3-pdf-print">
-        ${ICONS.printer(16)} ${escapeHtml(t.printPdf)}
-      </button>
-    </div>
 
-    <div class="disclaimer-box" style="margin-bottom:14px;">
-      <strong style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
-        ${ICONS.alert(16)} ${escapeHtml(t.disclaimerTitle)}
-      </strong>
-      <p style="margin:0 0 4px;">${escapeHtml(t.disclaimerIntro)}</p>
-      <ol>${t.disclaimerPoints.map((pt) => `<li>${escapeHtml(pt)}</li>`).join('')}</ol>
-    </div>
+      <!-- Post-Culture Comparison Card (when culture was added later!) -->
+      ${
+        record.originalPreliminaryAssessment && comparison
+          ? `<div class="card" style="border:2px solid ${comparison.hasMismatch ? 'var(--sev-mod-border)' : 'var(--teal-500)'};">
+               <div class="card-title" style="margin-bottom:6px;">
+                 ${ICONS.flask(18)} ${escapeHtml(t.cultureComparisonTitle)}
+               </div>
+               <div class="grid-2">
+                 <div class="sub-card" style="margin:0;padding:8px;">
+                   <div class="small" style="font-weight:700;">${escapeHtml(t.originalPreliminaryLabel)}</div>
+                   <div><strong>${escapeHtml(record.originalPreliminaryAssessment.diagnosis?.resultStatus || 'TENTATIVE')}</strong></div>
+                   <div class="small">${escapeHtml(t[`pg_${record.originalPreliminaryAssessment.diagnosis?.suspectedPathogen}`] || '—')}</div>
+                 </div>
+                 <div class="sub-card" style="margin:0;padding:8px;">
+                   <div class="small" style="font-weight:700;">${escapeHtml(t.revisedPostCultureLabel)}</div>
+                   <div><strong>${escapeHtml(d.resultStatus || 'LAB CONFIRMED')}</strong></div>
+                   <div class="small">${escapeHtml(t[`pg_${d.suspectedPathogen}`] || '—')}</div>
+                 </div>
+               </div>
+               ${
+                 comparison.hasMismatch
+                   ? `<div class="alert alert-warn" style="margin-top:8px;margin-bottom:0;font-size:0.82rem;">
+                        ${ICONS.alert(16)}
+                        <div>
+                          <strong>${escapeHtml(t.shortlistMismatchWarning)}</strong>
+                          ${comparison.mismatches.map((m) => `<div>• ${escapeHtml(isHi ? m.reasonHi : m.reasonEn)}</div>`).join('')}
+                        </div>
+                      </div>`
+                   : ''
+               }
+             </div>`
+          : ''
+      }
 
-    <div class="card">
-      <div class="card-title" style="margin-bottom:6px;">${escapeHtml(t.referenceSourcesTitle)}</div>
-      <ul class="source-list">
-        ${allSources
-          .map(
-            (s) => `<li>
-              <strong>${escapeHtml(s.title)}</strong> (${escapeHtml(s.year)})<br/>
-              <span class="small">${escapeHtml(s.authorsOrOrg)}</span>
-            </li>`
-          )
-          .join('')}
-      </ul>
-    </div>
+      <!-- 6-13: Treatment Options (Vet Mode ONLY — strictly hidden in Farmer Mode!) -->
+      ${
+        mode === 'vet'
+          ? `<div class="card">
+               <div class="card-title" style="margin-bottom:6px;">${ICONS.shield(18)} ${escapeHtml(t.treatmentSectionTitle)}</div>
+               <p style="font-size:0.88rem;font-weight:600;color:var(--blue-900);margin:0 0 8px;">
+                 ${escapeHtml(isHi ? tx.summaryHi : tx.summaryEn)}
+               </p>
 
-    <div class="step-actions">
-      <button type="button" class="btn btn-outline" id="s3-edit">${ICONS.arrowLeft(18)} ${escapeHtml(t.editInputs)}</button>
-      <button type="button" class="btn btn-primary" id="s3-home">${ICONS.home(18)} ${escapeHtml(t.navHome)}</button>
-    </div>
-  `;
+               ${
+                 tx.regulatoryFilteredCount > 0
+                   ? `<div class="alert alert-warn" style="font-size:0.8rem;padding:8px 10px;">
+                        ${ICONS.shield(16)}
+                        <span>${escapeHtml(t.regulatoryFilteredNotice.replace('{count}', String(tx.regulatoryFilteredCount)))}</span>
+                      </div>`
+                   : ''
+               }
 
-  container.querySelectorAll('[data-step-nav]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = btn.getAttribute('data-step-nav');
-      if (target === 'step1') actions.navigate('step1');
-      if (target === 'step2') actions.navigate('step2');
+               ${
+                 tx.recommendations?.length
+                   ? tx.recommendations
+                       .map(
+                         (rec, i) => `
+                         <div class="rx-card ${i === 0 ? 'top' : ''}">
+                           <div class="rx-rank">${escapeHtml(i === 0 ? t.topChoiceBadge : t.secondChoiceBadge)}</div>
+                           <h3 class="rx-title" style="font-size:1.22rem;margin:2px 0 4px;">${escapeHtml(isHi ? rec.medicineNameHi : rec.medicineName)}</h3>
+                           <div class="small" style="font-weight:600;color:var(--blue-800);margin-bottom:6px;">
+                             ${escapeHtml(t.activeIngredientsLabel)}: ${escapeHtml((rec.activeIngredients || []).join(' + ') || '—')}
+                           </div>
+                           <div class="rx-meta">
+                             <div><strong>${escapeHtml(t.routeLabel)}:</strong> ${escapeHtml(t[`rt_${rec.route}`] || rec.route)} ${rec.formulation ? `· ${escapeHtml(rec.formulation)}` : ''}</div>
+                             <div><strong>${escapeHtml(t.reasonLabel)}:</strong> ${escapeHtml(isHi ? rec.rationaleHi : rec.rationaleEn)}</div>
+                             <div><strong>${escapeHtml(t.coverageLabel)}:</strong> ${escapeHtml(isHi ? rec.organismCoverageHi : rec.organismCoverageEn)}</div>
+                             <div><strong>${escapeHtml(t.doseDurationLabel)}:</strong> ${escapeHtml(isHi ? rec.doseAndDurationHi : rec.doseAndDurationEn)}</div>
+                             <div><strong>${escapeHtml(t.milkWithdrawalLabel)}:</strong> <span style="color:${rec.milkWithdrawalVerified ? 'var(--sev-mild-fg)' : 'var(--sev-mod-fg)'};font-weight:700;">${escapeHtml(isHi ? (rec.milkWithdrawalHi || verifyMsg) : (rec.milkWithdrawalEn || verifyMsg))}</span></div>
+                             <div><strong>${escapeHtml(t.meatWithdrawalLabel)}:</strong> <span style="color:${rec.meatWithdrawalVerified ? 'var(--sev-mild-fg)' : 'var(--sev-mod-fg)'};font-weight:700;">${escapeHtml(isHi ? (rec.meatWithdrawalHi || verifyMsg) : (rec.meatWithdrawalEn || verifyMsg))}</span></div>
+                             <div><strong>${escapeHtml(t.contraindicationsLabel)}:</strong> ${escapeHtml(isHi ? rec.contraindicationsHi : rec.contraindicationsEn)}</div>
+                           </div>
+                           ${
+                             rec.cautionsEn?.length
+                               ? `<div class="small" style="margin-top:6px;color:var(--sev-mod-fg);">
+                                    ${(isHi ? rec.cautionsHi : rec.cautionsEn).map((c) => `<div>• ${escapeHtml(c)}</div>`).join('')}
+                                  </div>`
+                               : ''
+                           }
+                         </div>`
+                       )
+                       .join('')
+                   : `<div class="alert alert-warn" style="margin-bottom:8px;">
+                        ${ICONS.info(16)}
+                        <span>${escapeHtml(isHi ? (tx.whyNotTwoChoicesHi || tx.summaryHi) : (tx.whyNotTwoChoicesEn || tx.summaryEn))}</span>
+                      </div>`
+               }
+
+               ${
+                 tx.recommendations?.length === 1 && (tx.whyNotTwoChoicesEn || tx.whyNotTwoChoicesHi)
+                   ? `<p class="small" style="margin-top:4px;color:var(--blue-800);">${escapeHtml(isHi ? tx.whyNotTwoChoicesHi : tx.whyNotTwoChoicesEn)}</p>`
+                   : ''
+               }
+
+               ${
+                 tx.excludedMedicines?.length
+                   ? `<details style="margin-top:10px;">
+                        <summary class="small" style="font-weight:700;cursor:pointer;">${escapeHtml(t.excludedTitle)} (${tx.excludedMedicines.length})</summary>
+                        <ul style="margin:6px 0 0;padding-left:18px;font-size:0.8rem;">
+                          ${tx.excludedMedicines
+                            .map((ex) => `<li><strong>${escapeHtml(isHi ? ex.medicineNameHi : ex.medicineName)}:</strong> ${escapeHtml(isHi ? ex.detailHi : ex.detailEn)}</li>`)
+                            .join('')}
+                        </ul>
+                      </details>`
+                   : ''
+               }
+             </div>`
+          : `<div class="card" style="border-left:4px solid var(--teal-500);">
+               <div class="card-title" style="margin-bottom:8px;">${ICONS.shield(18)} ${escapeHtml(t.farmerSafetyTitle)}</div>
+               <ul style="margin:0;padding-left:18px;font-size:0.9rem;">
+                 ${(isHi ? tx.farmerGuidanceHi : tx.farmerGuidanceEn)
+                   .map((g) => `<li style="margin-bottom:6px;">${escapeHtml(g)}</li>`)
+                   .join('')}
+               </ul>
+             </div>`
+      }
+
+      <!-- 8-9: Reasons & Previous Treatment Influence -->
+      <div class="card">
+        <div class="card-title" style="margin-bottom:6px;">${ICONS.info(18)} ${escapeHtml(t.reasonsBehindTitle)}</div>
+        ${
+          d.previousTreatmentInfluenceEn
+            ? `<div class="alert alert-info" style="font-size:0.82rem;padding:8px 10px;">
+                 ${ICONS.stethoscope(16)}
+                 <span><strong>${escapeHtml(t.prevTxInfluenceLabel)}:</strong> ${escapeHtml(isHi ? d.previousTreatmentInfluenceHi : d.previousTreatmentInfluenceEn)}</span>
+               </div>`
+            : ''
+        }
+        <ul style="margin:0;padding-left:18px;font-size:0.85rem;">
+          ${(d.ruleExplanations || [])
+            .map((r) => `<li style="margin-bottom:5px;">${escapeHtml(isHi ? r.textHi : r.textEn)}</li>`)
+            .join('')}
+        </ul>
+      </div>
+
+      <!-- 10: Supporting Regional Research (STRICTLY Haryana vs Punjab separated) -->
+      ${
+        regEv
+          ? `<div class="card">
+               <div class="card-title" style="margin-bottom:6px;">${ICONS.fileText(18)} ${escapeHtml(t.regionalResearchTitle)} — ${escapeHtml(t[`state_${regEv.state}`] || regEv.state)}</div>
+               <p class="small" style="margin-bottom:6px;">${escapeHtml(t.regionalDataCaveat)}</p>
+               ${
+                 regEv.studies?.length
+                   ? regEv.studies
+                       .slice(0, 4)
+                       .map(
+                         (s) => `<div class="sub-card" style="padding:8px 10px;margin-bottom:6px;">
+                           <strong style="font-size:0.83rem;">${escapeHtml(s.title)}</strong>
+                           <div class="badge-row" style="margin-top:3px;">
+                             <span class="badge badge-blue" style="font-size:0.65rem;">${escapeHtml(s.state)}</span>
+                             <span class="badge badge-teal" style="font-size:0.65rem;">Grade ${escapeHtml(s.evidenceGrade || 'D')}</span>
+                             <span class="badge badge-amber" style="font-size:0.65rem;">${escapeHtml(s.verificationStatus)}</span>
+                           </div>
+                           ${s.limitations ? `<div class="small" style="margin-top:2px;">${escapeHtml(s.limitations)}</div>` : ''}
+                         </div>`
+                       )
+                       .join('')
+                   : `<p class="small">${escapeHtml(t.noRegionalStudiesYet)}</p>`
+               }
+             </div>`
+          : ''
+      }
+
+      <!-- 14-15: Supportive Care & Further Diagnostic Tests -->
+      <div class="card">
+        <div class="card-title" style="margin-bottom:6px;">${ICONS.stethoscope(18)} ${escapeHtml(t.supportiveAndTestsTitle)}</div>
+        <div class="small" style="font-weight:700;color:var(--blue-900);margin-bottom:4px;">${escapeHtml(t.supportiveCareLabel)}</div>
+        <ul style="margin:0 0 10px;padding-left:18px;font-size:0.84rem;">
+          ${(isHi ? (tx.supportiveCareHi || tx.adjunctiveConsiderationsHi || []) : (tx.supportiveCareEn || tx.adjunctiveConsiderationsEn || []))
+            .map((s) => `<li style="margin-bottom:4px;">${escapeHtml(s)}</li>`)
+            .join('')}
+        </ul>
+        <div class="small" style="font-weight:700;color:var(--blue-900);margin-bottom:4px;">${escapeHtml(t.recommendedInvestigations)}</div>
+        <ul style="margin:0;padding-left:18px;font-size:0.84rem;">
+          ${(d.recommendedInvestigations || [])
+            .map((id) => `<li style="margin-bottom:4px;">${escapeHtml(t[id] || id)}</li>`)
+            .join('')}
+        </ul>
+      </div>
+
+      <!-- 16-17: Culture Update & REAL PDF Export -->
+      <div class="card">
+        <div class="btn-row" style="flex-direction:column;gap:8px;">
+          <button type="button" class="btn btn-teal btn-block" id="s3-pdf-download">
+            ${ICONS.download(18)} ${escapeHtml(t.exportVetPdfBtn)}
+          </button>
+          <div class="btn-row">
+            <button type="button" class="btn btn-outline btn-sm" id="s3-pdf-share">
+              ${ICONS.share(15)} ${escapeHtml(t.sharePdfBtn)}
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" id="s3-update-culture">
+              ${ICONS.flask(15)} ${escapeHtml(t.updateCultureBtn)}
+            </button>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-outline btn-sm" id="s3-edit">
+              ${ICONS.arrowLeft(15)} ${escapeHtml(t.edit)}
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" id="s3-new">
+              ${ICONS.plus(15)} ${escapeHtml(t.startNewExam)}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mandatory Section 21 Disclaimer -->
+      <div class="disclaimer-box" style="margin-bottom:16px;">
+        <strong>${escapeHtml(t.disclaimerTitle)}</strong>
+        <p style="margin:4px 0 0;font-size:0.8rem;">${escapeHtml(t.masterDisclaimerText)}</p>
+      </div>
+    `;
+
+    container.querySelectorAll('[data-step-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-step-nav');
+        if (target === 'step1') actions.editSavedCase(record.id, 'step1');
+        if (target === 'step2') actions.editSavedCase(record.id, 'step2');
+      });
     });
-  });
 
-  container.querySelector('#s3-save-btn')?.addEventListener('click', () => actions.saveActiveCase());
+    container.querySelector('#s3-fix-step1')?.addEventListener('click', () => actions.editSavedCase(record.id, 'step1'));
+    container.querySelector('#s3-edit')?.addEventListener('click', () => actions.editSavedCase(record.id, 'step1'));
+    container.querySelector('#s3-new')?.addEventListener('click', () => actions.startNewExam());
 
-  const triggerPdf = async (modeAction) => {
-    showToast(t.generatingPdf, 2000);
-    await exportCasePdf(record, lang, mode, modeAction);
+    container.querySelector('#s3-update-culture')?.addEventListener('click', () => {
+      state.cultureUpdateCaseId = record.id;
+      actions.navigate('cultureUpdate');
+    });
+
+    const handlePdf = async (actionType) => {
+      showToast(t.pdfGenerating, 2500);
+      try {
+        const res = await exportCasePdf(record, lang, mode, actionType);
+        showToast(`${t.pdfReadyToast} (${res.filename})`, 3200);
+      } catch (err) {
+        showToast(`${t.pdfFailedToast}: ${err?.message || ''}`, 3500);
+      }
+    };
+
+    container.querySelector('#s3-pdf-download')?.addEventListener('click', () => handlePdf('download'));
+    container.querySelector('#s3-pdf-share')?.addEventListener('click', () => handlePdf('share'));
   };
-  container.querySelector('#s3-pdf-share')?.addEventListener('click', () => triggerPdf('share'));
-  container.querySelector('#s3-pdf-download')?.addEventListener('click', () => triggerPdf('download'));
-  container.querySelector('#s3-pdf-print')?.addEventListener('click', () => triggerPdf('print'));
 
-  container.querySelector('#s3-edit')?.addEventListener('click', () => actions.navigate('step2'));
-  container.querySelector('#s3-home')?.addEventListener('click', () => actions.navigate('home'));
+  paint();
 }

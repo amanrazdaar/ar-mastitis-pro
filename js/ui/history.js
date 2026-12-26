@@ -89,8 +89,9 @@ export function renderHistoryView(container, actions) {
                               </div>
                               <span class="badge badge-${ep.diagnosis?.severity || 'mild'}">${escapeHtml(t[`sev_${ep.diagnosis?.severity || 'mild'}`])}</span>
                             </div>
-                            <div style="display:flex;gap:8px;margin-top:8px;">
+                            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
                               <button type="button" class="btn btn-outline btn-sm" data-hist-open="${escapeHtml(ep.id)}">${ICONS.fileText(14)} ${escapeHtml(t.viewCase)}</button>
+                              <button type="button" class="btn btn-outline btn-sm" data-hist-culture="${escapeHtml(ep.id)}">${ICONS.flask(14)} ${escapeHtml(t.updateCultureBtn)}</button>
                               <button type="button" class="btn btn-outline btn-sm" data-hist-edit="${escapeHtml(ep.id)}">${ICONS.stethoscope(14)} ${escapeHtml(t.edit)}</button>
                               <button type="button" class="btn btn-danger btn-sm" style="margin-left:auto;padding:6px 10px;" data-hist-del="${escapeHtml(ep.id)}">${ICONS.trash(14)}</button>
                             </div>
@@ -129,6 +130,13 @@ export function renderHistoryView(container, actions) {
 
     container.querySelectorAll('[data-hist-open]').forEach((btn) => {
       btn.addEventListener('click', () => actions.openSavedCase(btn.getAttribute('data-hist-open')));
+    });
+
+    container.querySelectorAll('[data-hist-culture]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.cultureUpdateCaseId = btn.getAttribute('data-hist-culture');
+        actions.navigate('cultureUpdate');
+      });
     });
 
     container.querySelectorAll('[data-hist-edit]').forEach((btn) => {

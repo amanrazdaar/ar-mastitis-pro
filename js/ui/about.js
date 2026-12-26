@@ -3,7 +3,7 @@ import { getTranslations } from '../i18n/index.js';
 import { ICONS } from '../utils/icons.js';
 import { escapeHtml, state } from './store.js';
 
-export function renderAboutView(container) {
+export function renderAboutView(container, actions) {
   const t = getTranslations(state.settings.language);
   const sources = Object.values(RESEARCH_SOURCES);
 
@@ -23,6 +23,7 @@ export function renderAboutView(container) {
       <div class="card-title" style="margin-bottom:8px;">${ICONS.alert(18)} ${escapeHtml(t.disclaimerMenu)}</div>
       <div class="disclaimer-box">
         <p style="margin:0 0 6px;"><strong>${escapeHtml(t.disclaimerIntro)}</strong></p>
+        <p style="margin:0 0 8px;font-size:0.84rem;">${escapeHtml(t.masterDisclaimerText)}</p>
         <ol>${t.disclaimerPoints.map((pt) => `<li>${escapeHtml(pt)}</li>`).join('')}</ol>
       </div>
     </div>
@@ -55,5 +56,15 @@ export function renderAboutView(container) {
           .join('')}
       </ul>
     </div>
+
+    <div style="text-align:center;margin:8px 0 18px;">
+      <button type="button" id="about-admin-link" style="background:none;border:none;color:var(--text-soft);font-size:0.74rem;text-decoration:underline;cursor:pointer;padding:6px;">
+        ${escapeHtml(t.arAdminAccessLink)}
+      </button>
+    </div>
   `;
+
+  container.querySelector('#about-admin-link')?.addEventListener('click', () => {
+    if (actions?.navigate) actions.navigate('admin');
+  });
 }

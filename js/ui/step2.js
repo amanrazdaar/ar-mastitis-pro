@@ -7,16 +7,20 @@ import { escapeHtml, showToast, state } from './store.js';
 import { renderStepperHtml } from './step1.js';
 import { renderMedicineChecklist } from './medicineChecklist.js';
 
-const PATHOGEN_GROUPS = [
+export const PATHOGEN_GROUP_OPTIONS = [
   'unknown',
-  'staphylococcus',
-  'streptococcus',
+  'staphylococcus_aureus',
+  'cns_staphylococcus',
+  'streptococcus_agalactiae',
+  'streptococcus_dysgalactiae',
+  'streptococcus_uberis',
   'e_coli',
   'klebsiella',
   'other_coliforms',
   'mycoplasma',
   'trueperella_other',
-  'fungal_yeast',
+  'yeast_fungi',
+  'mixed_infection',
 ];
 
 function getPriorEntryToken(entry) {
@@ -26,12 +30,33 @@ function getPriorEntryToken(entry) {
   return entry.medicineId;
 }
 
+function readPdfAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const MAX_BYTES = 3 * 1024 * 1024;
+    if (file.size > MAX_BYTES) {
+      reject(new Error('PDF exceeds 3 MB local storage limit.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve({
+      name: file.name || 'lab-report.pdf',
+      sizeBytes: file.size,
+      dataUrl: reader.result,
+      uploadedAt: new Date().toISOString(),
+    });
+    reader.onerror = () => reject(new Error('Unable to read PDF file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export function renderStep2(container, actions) {
   const lang = state.settings.language;
   const t = getTranslations(lang);
   const d = state.draft;
+  if (!d.culture.status) {
+    d.culture.status = d.culture.performed ? 'yes' : 'no';
+  }
 
-  // Local UI state for smooth search & expandable accordions without re-opening modals
   let priorSearch = '';
   let priorExpanded = new Set(['injectable_antibiotics', 'intramammary_infusions']);
   let labSearch = {
@@ -320,14 +345,34 @@ export function renderStep2(container, actions) {
 
         <div class="field">
           <label>${escapeHtml(t.cultureQuestion)}</label>
-          <div class="yn-row">
-            <button type="button" class="yn-btn ${culture.performed ? 'active' : ''}" data-cult-yn="yes">${escapeHtml(t.yes)}</button>
-            <button type="button" class="yn-btn ${!culture.performed ? 'active' : ''}" data-cult-yn="no">${escapeHtml(t.no)}</button>
+          <div class="yn-row" style="grid-template-columns:repeat(3,1fr);">
+            <button type="button" class="yn-btn ${culture.status === 'no' ? 'active' : ''}" data-cult-status="no">${escapeHtml(t.no)}</button>
+            <button type="button" class="yn-btn ${culture.status === 'pending' ? 'active' : ''}" data-cult-status="pending">${escapeHtml(t.culturePendingOption)}</button>
+            <button type="button" class="yn-btn ${culture.status === 'yes' ? 'active' : ''}" data-cult-status="yes">${escapeHtml(t.yes)}</button>
           </div>
         </div>
 
         ${
-          culture.performed
+          culture.status === 'pending'
+            ? `<div class="alert alert-warn" style="font-size:0.82rem;padding:9px 11px;">
+                 ${ICONS.info(16)}
+                 <span>${escapeHtml(t.culturePendingHint)}</span>
+               </div>
+               <div class="grid-2">
+                 <div class="field">
+                   <label for="c-date">${escapeHtml(t.labDateLabel)}</label>
+                   <input id="c-date" class="input" type="date" value="${escapeHtml(culture.labDate)}" />
+                 </div>
+                 <div class="field">
+                   <label for="c-lab">${escapeHtml(t.labNameLabel)}</label>
+                   <input id="c-lab" class="input" type="text" placeholder="${escapeHtml(t.labNamePlaceholder)}" value="${escapeHtml(culture.labName)}" />
+                 </div>
+               </div>`
+            : ''
+        }
+
+        ${
+          culture.status === 'yes'
             ? `<button type="button" class="choice-tile ${culture.noGrowth ? 'selected' : ''}" id="cult-nogrowth-btn" style="margin-bottom:12px;">
                  <span class="check-box">${culture.noGrowth ? ICONS.check(14) : ''}</span>
                  <span>${escapeHtml(t.noGrowthToggle)}</span>
@@ -343,7 +388,7 @@ export function renderStep2(container, actions) {
                         <div class="field">
                           <label for="c-group">${escapeHtml(t.organismGroupLabel)}</label>
                           <select id="c-group" class="select">
-                            ${PATHOGEN_GROUPS.map((g) => `<option value="${g}" ${culture.organismGroup === g ? 'selected' : ''}>${escapeHtml(t[`pg_${g}`])}</option>`).join('')}
+                            ${PATHOGEN_GROUP_OPTIONS.map((g) => `<option value="${g}" ${culture.organismGroup === g ? 'selected' : ''}>${escapeHtml(t[`pg_${g}`] || g)}</option>`).join('')}
                           </select>
                         </div>
                         <div class="field">
@@ -386,20 +431,29 @@ export function renderStep2(container, actions) {
 
                <div class="photo-slot" style="margin-top:6px;">
                  <div class="photo-slot-title">${escapeHtml(t.labPhotoLabel)}</div>
+                 <input id="lab-photo-cam" type="file" accept="image/*" capture="environment" style="display:none;" />
+                 <input id="lab-photo-gal" type="file" accept="image/*,application/pdf" style="display:none;" />
                  ${
                    culture.labReportImage?.dataUrl
                      ? `<img src="${culture.labReportImage.dataUrl}" alt="${escapeHtml(t.labPhotoLabel)}" class="photo-preview" />
                         <div class="small" style="margin-bottom:6px;">${escapeHtml(formatBytes(culture.labReportImage.compressedSizeBytes))}</div>
-                        <button type="button" class="btn btn-danger btn-sm" id="del-lab-photo">${ICONS.trash(15)} ${escapeHtml(t.remove)}</button>`
-                     : `<div class="btn-row">
-                          <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                        <div class="btn-row" style="flex-wrap:wrap;">
+                          <button type="button" class="btn btn-outline btn-sm" id="btn-lab-cam">${ICONS.camera(15)} ${escapeHtml(t.takePhoto)}</button>
+                          <button type="button" class="btn btn-danger btn-sm" id="del-lab-photo">${ICONS.trash(15)} ${escapeHtml(t.remove)}</button>
+                        </div>`
+                     : culture.labReportPdf?.dataUrl
+                     ? `<div class="alert alert-info" style="margin:6px 0;padding:8px 10px;font-size:0.82rem;">
+                          ${ICONS.fileText(16)}
+                          <span>PDF: <strong>${escapeHtml(culture.labReportPdf.name)}</strong> (${escapeHtml(formatBytes(culture.labReportPdf.sizeBytes))})</span>
+                        </div>
+                        <button type="button" class="btn btn-danger btn-sm" id="del-lab-pdf">${ICONS.trash(15)} ${escapeHtml(t.remove)}</button>`
+                     : `<div class="btn-row" style="flex-wrap:wrap;">
+                          <button type="button" class="btn btn-outline btn-sm" id="btn-lab-cam">
                             ${ICONS.camera(15)} ${escapeHtml(t.takePhoto)}
-                            <input type="file" accept="image/*" capture="environment" class="sr-only" id="lab-photo-inp" />
-                          </label>
-                          <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-                            ${ICONS.image(15)} ${escapeHtml(t.chooseGallery)}
-                            <input type="file" accept="image/*" class="sr-only" id="lab-photo-gal" />
-                          </label>
+                          </button>
+                          <button type="button" class="btn btn-outline btn-sm" id="btn-lab-gal">
+                            ${ICONS.image(15)} ${escapeHtml(t.chooseGalleryOrPdf)}
+                          </button>
                         </div>`
                  }
                </div>`
@@ -497,11 +551,10 @@ export function renderStep2(container, actions) {
       </div>
     `;
 
-    // Mount checklists
     if (d.hadPreviousAntibiotics) {
       buildPriorChecklistHost(container.querySelector('#prior-checklist-host'));
     }
-    if (culture.performed && !culture.noGrowth) {
+    if (culture.status === 'yes' && !culture.noGrowth) {
       buildLabChecklistHost(container.querySelector('#lab-sensitive-host'), 'sensitiveAntibiotics', 'lab-s');
       buildLabChecklistHost(container.querySelector('#lab-resistant-host'), 'resistantAntibiotics', 'lab-r');
       buildLabChecklistHost(container.querySelector('#lab-intermediate-host'), 'intermediateAntibiotics', 'lab-i');
@@ -515,7 +568,6 @@ export function renderStep2(container, actions) {
       });
     });
 
-    // Prior Yes/No
     container.querySelectorAll('[data-prior-yn]').forEach((btn) => {
       btn.addEventListener('click', () => {
         d.hadPreviousAntibiotics = btn.getAttribute('data-prior-yn') === 'yes';
@@ -542,10 +594,12 @@ export function renderStep2(container, actions) {
       el.addEventListener(el.tagName === 'SELECT' || el.type === 'date' ? 'change' : 'input', handler);
     });
 
-    // Culture Yes/No
-    container.querySelectorAll('[data-cult-yn]').forEach((btn) => {
+    // 3-state Culture status: No / Pending / Yes
+    container.querySelectorAll('[data-cult-status]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        culture.performed = btn.getAttribute('data-cult-yn') === 'yes';
+        const st = btn.getAttribute('data-cult-status');
+        culture.status = st;
+        culture.performed = st === 'yes';
         paint();
       });
     });
@@ -573,21 +627,42 @@ export function renderStep2(container, actions) {
       culture.labName = e.target.value;
     });
 
-    const handleLabPhoto = async (e) => {
+    // FIXED Android Chrome Camera & Gallery/PDF triggers
+    container.querySelector('#btn-lab-cam')?.addEventListener('click', () => {
+      const inp = container.querySelector('#lab-photo-cam');
+      if (inp) { inp.value = ''; inp.click(); }
+    });
+    container.querySelector('#btn-lab-gal')?.addEventListener('click', () => {
+      const inp = container.querySelector('#lab-photo-gal');
+      if (inp) { inp.value = ''; inp.click(); }
+    });
+
+    const handleLabFile = async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      showToast(t.photoProcessing, 1500);
       try {
-        culture.labReportImage = await compressImageFile(file, 'lab_report');
+        if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
+          culture.labReportPdf = await readPdfAsDataUrl(file);
+          culture.labReportImage = null;
+        } else {
+          showToast(t.photoProcessing, 1500);
+          culture.labReportImage = await compressImageFile(file, 'lab_report');
+          culture.labReportPdf = null;
+        }
+        e.target.value = '';
         paint();
-      } catch {
-        showToast('Unable to process lab report photo.');
+      } catch (err) {
+        showToast(err?.message || 'Unable to process lab report file.');
       }
     };
-    container.querySelector('#lab-photo-inp')?.addEventListener('change', handleLabPhoto);
-    container.querySelector('#lab-photo-gal')?.addEventListener('change', handleLabPhoto);
+    container.querySelector('#lab-photo-cam')?.addEventListener('change', handleLabFile);
+    container.querySelector('#lab-photo-gal')?.addEventListener('change', handleLabFile);
     container.querySelector('#del-lab-photo')?.addEventListener('click', () => {
       culture.labReportImage = null;
+      paint();
+    });
+    container.querySelector('#del-lab-pdf')?.addEventListener('click', () => {
+      culture.labReportPdf = null;
       paint();
     });
 

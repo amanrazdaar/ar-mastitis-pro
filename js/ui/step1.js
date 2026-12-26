@@ -1,10 +1,12 @@
 import { getTranslations } from '../i18n/index.js';
 import { getAnimalById, getCasesForAnimal } from '../db/storage.js';
+import { evaluateClinicalGroupCompleteness } from '../engine/diagnosticEngine.js';
 import { compressImageFile, formatBytes } from '../utils/imageProcessor.js';
 import { ICONS } from '../utils/icons.js';
 import { escapeHtml, showToast, state } from './store.js';
 
 const UDDER_IDS = [
+  'none',
   'swelling',
   'heat',
   'pain',
@@ -26,6 +28,7 @@ const MILK_IDS = [
   'pus_like',
   'brown_discolored',
   'thin_serous',
+  'other',
 ];
 
 const GENERAL_IDS = [
@@ -36,12 +39,13 @@ const GENERAL_IDS = [
   'weakness',
   'dehydration',
   'recumbency',
+  'rapid_deterioration',
   'other',
 ];
 
 const DURATION_IDS = ['lt_24h', 'd_1_3', 'd_4_7', 'gt_7d', 'recurrent_chronic'];
 
-function renderStepperHtml(activeStep, t) {
+export function renderStepperHtml(activeStep, t) {
   const steps = [
     { id: 'step1', num: 1, label: t.step1Label },
     { id: 'step2', num: 2, label: t.step2Label },
@@ -60,50 +64,56 @@ function renderStepperHtml(activeStep, t) {
   </nav>`;
 }
 
-export { renderStepperHtml };
-
-function toggleArrayValue(arr, value, exclusiveNormal = false) {
+function toggleArrayValue(arr, value, exclusiveToken = null) {
   const set = new Set(arr);
-  if (exclusiveNormal) {
-    if (value === 'normal') {
-      return set.has('normal') ? [] : ['normal'];
+  if (exclusiveToken) {
+    if (value === exclusiveToken) {
+      return set.has(exclusiveToken) ? [] : [exclusiveToken];
     }
-    set.delete('normal');
+    set.delete(exclusiveToken);
   }
   if (set.has(value)) set.delete(value);
   else set.add(value);
   return Array.from(set);
 }
 
+/**
+ * Fixed Android Chrome camera & gallery photo slot:
+ * Explicit <button type="button"> triggers hidden <input type="file"> synchronously
+ * outside <label>, avoiding flex-label click drops on Android Chrome!
+ * Gallery omits `capture` so Android opens the true file/image picker.
+ */
 function renderPhotoSlot(slotKey, photo, label, t) {
   return `
     <div class="photo-slot" data-photo-slot="${slotKey}">
       <div class="photo-slot-title">${escapeHtml(label)}</div>
+      <input id="inp-${slotKey}-cam" type="file" accept="image/*" capture="environment" style="display:none;" data-photo-input="${slotKey}" />
+      <input id="inp-${slotKey}-gal" type="file" accept="image/*" style="display:none;" data-photo-input="${slotKey}" />
       ${
         photo && photo.dataUrl
           ? `<img src="${photo.dataUrl}" alt="${escapeHtml(label)}" class="photo-preview" />
              <div class="small" style="margin-bottom:8px;">
                ${escapeHtml(t.photoCompressedInfo)}: ${escapeHtml(formatBytes(photo.compressedSizeBytes))}
              </div>
-             <div class="btn-row">
-               <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-                 ${ICONS.camera(15)} ${escapeHtml(t.replace)}
-                 <input type="file" accept="image/*" capture="environment" class="sr-only" data-photo-input="${slotKey}" />
-               </label>
+             <div class="btn-row" style="flex-wrap:wrap;">
+               <button type="button" class="btn btn-outline btn-sm" data-trigger-input="inp-${slotKey}-cam">
+                 ${ICONS.camera(15)} ${escapeHtml(t.takePhoto)}
+               </button>
+               <button type="button" class="btn btn-outline btn-sm" data-trigger-input="inp-${slotKey}-gal">
+                 ${ICONS.image(15)} ${escapeHtml(t.chooseGallery)}
+               </button>
                <button type="button" class="btn btn-danger btn-sm" data-photo-del="${slotKey}">
                  ${ICONS.trash(15)} ${escapeHtml(t.remove)}
                </button>
              </div>`
           : `<div style="padding:14px 0;color:var(--text-soft);">${ICONS.image(34)}</div>
-             <div class="btn-row">
-               <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+             <div class="btn-row" style="flex-wrap:wrap;">
+               <button type="button" class="btn btn-primary btn-sm" data-trigger-input="inp-${slotKey}-cam">
                  ${ICONS.camera(15)} ${escapeHtml(t.takePhoto)}
-                 <input type="file" accept="image/*" capture="environment" class="sr-only" data-photo-input="${slotKey}" />
-               </label>
-               <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+               </button>
+               <button type="button" class="btn btn-outline btn-sm" data-trigger-input="inp-${slotKey}-gal">
                  ${ICONS.image(15)} ${escapeHtml(t.chooseGallery)}
-                 <input type="file" accept="image/*" class="sr-only" data-photo-input="${slotKey}" />
-               </label>
+               </button>
              </div>`
       }
     </div>
@@ -120,6 +130,7 @@ export function renderStep1(container, actions) {
     const udSet = new Set(d.symptoms.udderSymptoms);
     const mkSet = new Set(d.symptoms.milkAppearance);
     const gcSet = new Set(d.symptoms.generalCondition);
+    const groupCheck = evaluateClinicalGroupCompleteness(d.symptoms);
 
     container.innerHTML = `
       ${renderStepperHtml(1, t)}
@@ -127,6 +138,13 @@ export function renderStep1(container, actions) {
       <div class="card">
         <h2>${escapeHtml(t.step1Title)}</h2>
         <p class="small" style="margin-top:3px;">${escapeHtml(t.step1Subtitle)}</p>
+
+        <div class="alert ${groupCheck.isComplete ? 'alert-info' : 'alert-warn'}" style="margin-top:10px;padding:8px 10px;font-size:0.8rem;">
+          ${groupCheck.isComplete ? ICONS.check(16) : ICONS.info(16)}
+          <span>${escapeHtml(t.clinicalGroupsProgress)}: <strong>${groupCheck.completedCount}/4</strong>
+            ${groupCheck.isComplete ? escapeHtml(t.clinicalGroupsReady) : escapeHtml(t.clinicalGroupsNeeded)}
+          </span>
+        </div>
 
         <div class="field" style="margin-top:12px;">
           <label>${escapeHtml(t.species)} <span style="color:var(--sev-em-border);">*</span></label>
@@ -142,13 +160,29 @@ export function renderStep1(container, actions) {
           </div>
         </div>
 
+        <div class="grid-2">
+          <div class="field">
+            <label for="s1-state">${escapeHtml(t.stateRegionLabel)}</label>
+            <select id="s1-state" class="select">
+              <option value="Haryana" ${(d.animal.state || 'Haryana') === 'Haryana' ? 'selected' : ''}>${escapeHtml(t.state_Haryana)}</option>
+              <option value="Punjab" ${d.animal.state === 'Punjab' ? 'selected' : ''}>${escapeHtml(t.state_Punjab)}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="s1-duration">${escapeHtml(t.durationLabel)}</label>
+            <select id="s1-duration" class="select">
+              ${DURATION_IDS.map((id) => `<option value="${id}" ${d.symptoms.duration === id ? 'selected' : ''}>${escapeHtml(t[`dur_${id}`])}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
         <div class="field">
           <label for="s1-animal-id">${escapeHtml(t.animalId)} <span class="small">(${escapeHtml(t.optional)})</span></label>
           <div style="display:flex;gap:8px;">
             <input id="s1-animal-id" class="input" type="text" list="existing-animals-list"
               placeholder="${escapeHtml(t.animalIdPlaceholder)}"
               value="${escapeHtml(d.animal.animalId)}" />
-            <button type="button" class="btn btn-outline btn-sm" id="s1-lookup-btn" style="flex-shrink:0;">
+            <button type="button" class="btn btn-outline btn-sm" id="s1-lookup-btn" style="flex-shrink:0;" aria-label="${escapeHtml(t.search)}">
               ${ICONS.search(16)}
             </button>
           </div>
@@ -192,52 +226,54 @@ export function renderStep1(container, actions) {
             <input id="s1-calving-date" class="input" type="date" value="${escapeHtml(d.animal.calvingDate)}" />
           </div>
         </div>
-
-        <div class="field">
-          <label for="s1-duration">${escapeHtml(t.durationLabel)}</label>
-          <select id="s1-duration" class="select">
-            ${DURATION_IDS.map((id) => `<option value="${id}" ${d.symptoms.duration === id ? 'selected' : ''}>${escapeHtml(t[`dur_${id}`])}</option>`).join('')}
-          </select>
-        </div>
       </div>
 
       <div class="card">
-        <div class="card-title" style="margin-bottom:10px;">${ICONS.stethoscope(18)} ${escapeHtml(t.udderSymptomsTitle)}</div>
-        <div class="choice-grid">
-          ${UDDER_IDS.map((id) => {
-            const sel = udSet.has(id);
-            const danger = id === 'cold_discolored_skin';
-            return `<button type="button" class="choice-tile ${sel ? 'selected' : ''} ${danger ? 'danger' : ''}" data-udder="${id}">
-              <span class="check-box">${sel ? ICONS.check(14) : ''}</span>
-              <span>${escapeHtml(t[`ud_${id}`])}</span>
-            </button>`;
-          }).join('')}
+        <div class="card-title" style="margin-bottom:10px;">
+          ${ICONS.flask(18)} ${escapeHtml(t.milkAppearanceTitle)}
+          ${groupCheck.milk_appearance ? `<span class="badge badge-teal" style="margin-left:auto;">✓</span>` : `<span class="badge badge-amber" style="margin-left:auto;">1</span>`}
         </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title" style="margin-bottom:10px;">${ICONS.flask(18)} ${escapeHtml(t.milkAppearanceTitle)}</div>
         <div class="choice-grid">
           ${MILK_IDS.map((id) => {
             const sel = mkSet.has(id);
             const danger = id === 'blood' || id === 'brown_discolored';
             return `<button type="button" class="choice-tile ${sel ? 'selected' : ''} ${danger ? 'danger' : ''}" data-milk="${id}">
               <span class="check-box">${sel ? ICONS.check(14) : ''}</span>
-              <span>${escapeHtml(t[`mk_${id}`])}</span>
+              <span>${escapeHtml(t[`mk_${id}`] || id)}</span>
             </button>`;
           }).join('')}
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title" style="margin-bottom:10px;">${ICONS.alert(18)} ${escapeHtml(t.generalConditionTitle)}</div>
+        <div class="card-title" style="margin-bottom:10px;">
+          ${ICONS.stethoscope(18)} ${escapeHtml(t.udderSymptomsTitle)}
+          ${groupCheck.udder_examination ? `<span class="badge badge-teal" style="margin-left:auto;">✓</span>` : `<span class="badge badge-amber" style="margin-left:auto;">2</span>`}
+        </div>
+        <div class="choice-grid">
+          ${UDDER_IDS.map((id) => {
+            const sel = udSet.has(id);
+            const danger = id === 'cold_discolored_skin';
+            return `<button type="button" class="choice-tile ${sel ? 'selected' : ''} ${danger ? 'danger' : ''}" data-udder="${id}">
+              <span class="check-box">${sel ? ICONS.check(14) : ''}</span>
+              <span>${escapeHtml(t[`ud_${id}`] || id)}</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px;">
+          ${ICONS.alert(18)} ${escapeHtml(t.generalConditionTitle)}
+          ${groupCheck.general_condition ? `<span class="badge badge-teal" style="margin-left:auto;">✓</span>` : `<span class="badge badge-amber" style="margin-left:auto;">3</span>`}
+        </div>
         <div class="choice-grid">
           ${GENERAL_IDS.map((id) => {
             const sel = gcSet.has(id);
-            const danger = id === 'appetite_loss' || id === 'dehydration' || id === 'recumbency';
+            const danger = id === 'appetite_loss' || id === 'dehydration' || id === 'recumbency' || id === 'rapid_deterioration';
             return `<button type="button" class="choice-tile ${sel ? 'selected' : ''} ${danger ? 'danger' : ''}" data-gen="${id}">
               <span class="check-box">${sel ? ICONS.check(14) : ''}</span>
-              <span>${escapeHtml(t[`gc_${id}`])}</span>
+              <span>${escapeHtml(t[`gc_${id}`] || id)}</span>
             </button>`;
           }).join('')}
         </div>
@@ -251,7 +287,10 @@ export function renderStep1(container, actions) {
       </div>
 
       <div class="card">
-        <div class="card-title" style="margin-bottom:4px;">${escapeHtml(t.quartersTitle)}</div>
+        <div class="card-title" style="margin-bottom:4px;">
+          ${escapeHtml(t.quartersTitle)}
+          ${groupCheck.pattern_duration_quarters ? `<span class="badge badge-teal" style="margin-left:auto;">✓</span>` : `<span class="badge badge-amber" style="margin-left:auto;">4</span>`}
+        </div>
         <p class="small" style="margin-bottom:8px;">${escapeHtml(t.quartersHelper)}</p>
         <div class="udder-wrap">
           <div class="udder-grid-visual" role="group" aria-label="${escapeHtml(t.quartersTitle)}">
@@ -268,12 +307,12 @@ export function renderStep1(container, actions) {
           </div>
         </div>
         <div class="choice-grid">
-          ${['multiple', 'all']
+          ${['multiple', 'all', 'unknown']
             .map((q) => {
               const sel = qSet.has(q);
               return `<button type="button" class="choice-tile ${sel ? 'selected' : ''}" data-quarter="${q}">
                 <span class="check-box">${sel ? ICONS.check(14) : ''}</span>
-                <span>${escapeHtml(t[`q_${q}`])}</span>
+                <span>${escapeHtml(t[`q_${q}`] || q)}</span>
               </button>`;
             })
             .join('')}
@@ -298,7 +337,7 @@ export function renderStep1(container, actions) {
       </div>
     `;
 
-    // Bind stepper nav
+    // Stepper navigation
     container.querySelectorAll('[data-step-nav]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.getAttribute('data-step-nav');
@@ -315,7 +354,9 @@ export function renderStep1(container, actions) {
       });
     });
 
-    // Inputs
+    container.querySelector('#s1-state')?.addEventListener('change', (e) => {
+      d.animal.state = e.target.value;
+    });
     container.querySelector('#s1-animal-id')?.addEventListener('input', (e) => {
       d.animal.animalId = e.target.value;
     });
@@ -339,13 +380,14 @@ export function renderStep1(container, actions) {
     });
 
     // Existing animal lookup
-    const lookupAnimal = async () => {
+    container.querySelector('#s1-lookup-btn')?.addEventListener('click', async () => {
       const id = d.animal.animalId.trim();
       if (!id) return;
       const found = await getAnimalById(id);
       if (found) {
         d.animal.species = found.species;
         d.animal.breed = found.breed || d.animal.breed;
+        d.animal.state = found.state || d.animal.state;
         if (found.lactationNumber) d.animal.lactationNumber = found.lactationNumber;
         if (found.calvingDate) d.animal.calvingDate = found.calvingDate;
         if (found.lactationStatus) d.animal.lactationStatus = found.lactationStatus;
@@ -357,25 +399,24 @@ export function renderStep1(container, actions) {
         existingCount = 0;
         paint();
       }
-    };
-    container.querySelector('#s1-lookup-btn')?.addEventListener('click', lookupAnimal);
+    });
 
     // Symptom toggles
     container.querySelectorAll('[data-udder]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        d.symptoms.udderSymptoms = toggleArrayValue(d.symptoms.udderSymptoms, btn.getAttribute('data-udder'));
+        d.symptoms.udderSymptoms = toggleArrayValue(d.symptoms.udderSymptoms, btn.getAttribute('data-udder'), 'none');
         paint();
       });
     });
     container.querySelectorAll('[data-milk]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        d.symptoms.milkAppearance = toggleArrayValue(d.symptoms.milkAppearance, btn.getAttribute('data-milk'), true);
+        d.symptoms.milkAppearance = toggleArrayValue(d.symptoms.milkAppearance, btn.getAttribute('data-milk'), 'normal');
         paint();
       });
     });
     container.querySelectorAll('[data-gen]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        d.symptoms.generalCondition = toggleArrayValue(d.symptoms.generalCondition, btn.getAttribute('data-gen'), true);
+        d.symptoms.generalCondition = toggleArrayValue(d.symptoms.generalCondition, btn.getAttribute('data-gen'), 'normal');
         paint();
       });
     });
@@ -383,10 +424,11 @@ export function renderStep1(container, actions) {
       btn.addEventListener('click', () => {
         const q = btn.getAttribute('data-quarter');
         const set = new Set(d.symptoms.affectedQuarters);
-        if (q === 'all') {
-          d.symptoms.affectedQuarters = set.has('all') ? [] : ['all'];
+        if (q === 'all' || q === 'unknown') {
+          d.symptoms.affectedQuarters = set.has(q) ? [] : [q];
         } else {
           set.delete('all');
+          set.delete('unknown');
           if (set.has(q)) set.delete(q);
           else set.add(q);
           d.symptoms.affectedQuarters = Array.from(set);
@@ -395,7 +437,18 @@ export function renderStep1(container, actions) {
       });
     });
 
-    // Photos
+    // FIXED Android Chrome Camera & Gallery button triggers!
+    container.querySelectorAll('[data-trigger-input]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inputId = btn.getAttribute('data-trigger-input');
+        const input = container.querySelector(`#${inputId}`);
+        if (input) {
+          input.value = '';
+          input.click();
+        }
+      });
+    });
+
     container.querySelectorAll('[data-photo-input]').forEach((inp) => {
       inp.addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
@@ -408,12 +461,14 @@ export function renderStep1(container, actions) {
             slot === 'milkPhoto1' ? 'milk_sample_1' : 'milk_sample_2'
           );
           d.symptoms[slot] = compressed;
+          inp.value = '';
           paint();
         } catch {
-          showToast('Unable to process image.');
+          showToast(t.photoError || 'Unable to process image.');
         }
       });
     });
+
     container.querySelectorAll('[data-photo-del]').forEach((btn) => {
       btn.addEventListener('click', () => {
         d.symptoms[btn.getAttribute('data-photo-del')] = null;

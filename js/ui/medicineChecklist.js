@@ -1,4 +1,4 @@
-import { MEDICINE_CATEGORIES, MEDICINES, getMedicinesByCategory } from '../data/medicines.js';
+import { MEDICINE_CATEGORIES, getAllMedicines, getMedicinesByCategory } from '../data/medicines.js';
 import { isMedicineEligibleForRecommendation } from '../data/regulations.js';
 import { ICONS } from '../utils/icons.js';
 import { escapeHtml } from './store.js';
@@ -35,7 +35,7 @@ export function renderMedicineChecklist(hostEl, options) {
   } = options;
 
   const selectedSet = new Set(selectedIds);
-  const eligibleMedicines = MEDICINES.filter((m) => {
+  const eligibleMedicines = getAllMedicines().filter((m) => {
     if (allowAntibioticsOnly && !m.isAntibiotic) return false;
     // STRICT: Never display prohibited medicines as selectable options!
     return isMedicineEligibleForRecommendation(m, regulatoryRules);

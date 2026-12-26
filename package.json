@@ -1,0 +1,14 @@
+{
+  "name": "ar-mastitis-pro",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AR Mastitis Pro — Smart Mastitis Diagnosis & Treatment Support (India / Haryana). Zero-dependency offline-first Chrome PWA ready for Capacitor APK packaging.",
+  "scripts": {
+    "start": "python3 -m http.server 8080 --bind 0.0.0.0",
+    "test": "node --test tests/clinical-engine.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

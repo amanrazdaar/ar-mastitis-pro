@@ -8,7 +8,7 @@ import {
 import { getTranslations } from '../i18n/index.js';
 import { exportCasePdf } from '../utils/pdfExport.js';
 import { ICONS } from '../utils/icons.js';
-import { escapeHtml, showToast, state } from './store.js';
+import { escapeHtml, renderSaveBarHtml, showToast, state } from './store.js';
 import { renderStepperHtml } from './step1.js';
 
 function getResultStatusClass(status) {
@@ -47,6 +47,7 @@ export function renderStep3(container, actions) {
   const paint = () => {
     container.innerHTML = `
       ${renderStepperHtml(3, t)}
+      ${renderSaveBarHtml(t, ICONS.save(15))}
 
       ${
         d.isEmergency || d.emergencyOverride
@@ -349,6 +350,9 @@ export function renderStep3(container, actions) {
       });
     });
 
+    container.querySelector('#btn-manual-save')?.addEventListener('click', () => {
+      actions.manualSaveCurrentCase?.();
+    });
     container.querySelector('#s3-fix-step1')?.addEventListener('click', () => actions.editSavedCase(record.id, 'step1'));
     container.querySelector('#s3-edit')?.addEventListener('click', () => actions.editSavedCase(record.id, 'step1'));
     container.querySelector('#s3-new')?.addEventListener('click', () => actions.startNewExam());

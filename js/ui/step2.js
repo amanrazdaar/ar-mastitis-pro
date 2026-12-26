@@ -3,7 +3,7 @@ import { isMedicineEligibleForRecommendation } from '../data/regulations.js';
 import { getTranslations } from '../i18n/index.js';
 import { compressImageFile, formatBytes } from '../utils/imageProcessor.js';
 import { ICONS } from '../utils/icons.js';
-import { escapeHtml, showToast, state } from './store.js';
+import { escapeHtml, renderSaveBarHtml, showToast, state } from './store.js';
 import { renderStepperHtml } from './step1.js';
 import { renderMedicineChecklist } from './medicineChecklist.js';
 
@@ -235,6 +235,7 @@ export function renderStep2(container, actions) {
 
     container.innerHTML = `
       ${renderStepperHtml(2, t)}
+      ${renderSaveBarHtml(t, ICONS.save(15))}
 
       <div class="card">
         <h2>${escapeHtml(t.step2Title)}</h2>
@@ -571,6 +572,7 @@ export function renderStep2(container, actions) {
     container.querySelectorAll('[data-prior-yn]').forEach((btn) => {
       btn.addEventListener('click', () => {
         d.hadPreviousAntibiotics = btn.getAttribute('data-prior-yn') === 'yes';
+        actions.scheduleAutoSave?.();
         paint();
       });
     });
@@ -579,6 +581,7 @@ export function renderStep2(container, actions) {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-del-prior');
         d.previousAntibiotics = d.previousAntibiotics.filter((p) => p.id !== id);
+        actions.scheduleAutoSave?.();
         paint();
       });
     });
@@ -590,6 +593,7 @@ export function renderStep2(container, actions) {
         if (!d.previousAntibiotics[idx]) return;
         d.previousAntibiotics[idx][field] =
           field === 'durationDays' ? (el.value ? Number(el.value) : '') : el.value;
+        actions.scheduleAutoSave?.();
       };
       el.addEventListener(el.tagName === 'SELECT' || el.type === 'date' ? 'change' : 'input', handler);
     });
@@ -600,6 +604,7 @@ export function renderStep2(container, actions) {
         const st = btn.getAttribute('data-cult-status');
         culture.status = st;
         culture.performed = st === 'yes';
+        actions.scheduleAutoSave?.();
         paint();
       });
     });
@@ -608,23 +613,29 @@ export function renderStep2(container, actions) {
       culture.noGrowth = !culture.noGrowth;
       if (culture.noGrowth) culture.gramType = 'no_growth';
       else if (culture.gramType === 'no_growth') culture.gramType = 'other';
+      actions.scheduleAutoSave?.();
       paint();
     });
 
     container.querySelector('#c-org')?.addEventListener('input', (e) => {
       culture.organismIdentified = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#c-group')?.addEventListener('change', (e) => {
       culture.organismGroup = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#c-gram')?.addEventListener('change', (e) => {
       culture.gramType = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#c-date')?.addEventListener('change', (e) => {
       culture.labDate = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#c-lab')?.addEventListener('input', (e) => {
       culture.labName = e.target.value;
+      actions.scheduleAutoSave?.();
     });
 
     // FIXED Android Chrome Camera & Gallery/PDF triggers
@@ -699,8 +710,13 @@ export function renderStep2(container, actions) {
         if (!d.alternativeTreatments[idx]) return;
         d.alternativeTreatments[idx][field] =
           field === 'days' ? (el.value ? Number(el.value) : '') : el.value;
+        actions.scheduleAutoSave?.();
       };
       el.addEventListener(el.tagName === 'SELECT' || el.type === 'date' ? 'change' : 'input', handler);
+    });
+
+    container.querySelector('#btn-manual-save')?.addEventListener('click', () => {
+      actions.manualSaveCurrentCase?.();
     });
 
     container.querySelector('#s2-back')?.addEventListener('click', () => actions.navigate('step1'));

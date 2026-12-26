@@ -343,7 +343,7 @@ test('Case 11: STRICT S.O. 3224(E) & custom active-ingredient blocking (zero lea
 });
 
 test('UNVERIFIED supplied inventory brands are NEVER auto-recommended', () => {
-  const unverifiedIds = ['fortivir', 'cobactan', 'amastic_inj', 'moral', 'amoxirum_forte', 'dcr_5g', 'amastic_cnp', 'mamitas', 'mamiprotec', 'yelintra', 'pendistrin'];
+  const unverifiedIds = ['fortivir', 'cobactan', 'cobactan_lc_imm', 'cefquinome', 'derilan', 'derilan_imm', 'ceftizoxime', 'm_ceft', 'amastic_inj', 'moral', 'amoxirum_forte', 'dcr_5g', 'amastic_cnp', 'mamitas', 'mamiprotec', 'yelintra', 'pendistrin'];
   for (const id of unverifiedIds) {
     const med = MEDICINES.find((m) => m.id === id);
     if (med) {
@@ -351,6 +351,44 @@ test('UNVERIFIED supplied inventory brands are NEVER auto-recommended', () => {
       assert.equal(isMedicineEligibleForAutoRecommendation(med, DEFAULT_REGULATORY_RULES), false, `${id} must not be auto-recommended`);
     }
   }
+});
+
+test('Cefquinome & Ceftizoxime generic/brand separation, formulation separation, and required fields', async () => {
+  const { isMedicineEligibleForRecommendation } = await import('../js/data/regulations.js');
+  const expectedIds = ['cefquinome', 'cobactan', 'cobactan_lc_imm', 'derilan', 'derilan_imm', 'ceftizoxime', 'm_ceft'];
+  for (const id of expectedIds) {
+    const m = MEDICINES.find((x) => x.id === id);
+    assert.ok(m, `Missing medicine entry: ${id}`);
+    assert.ok(m.genericName, `${id} needs genericName`);
+    assert.ok(m.brand, `${id} needs brand`);
+    assert.ok('manufacturer' in m && 'strength' in m && 'formulation' in m);
+    assert.ok('milkWithdrawalPeriod' in m && 'meatWithdrawalPeriod' in m);
+    assert.ok('verificationSource' in m && 'lastVerifiedDate' in m);
+    assert.equal(m.milkWithdrawalPeriod, null, `${id} must NOT invent milk withdrawal`);
+    assert.equal(m.meatWithdrawalPeriod, null, `${id} must NOT invent meat withdrawal`);
+    assert.equal(m.verificationStatus, 'UNVERIFIED');
+    assert.equal(m.legalEligibility, 'not_verified');
+    // Selectable in historical treatment records, NEVER auto-recommended!
+    assert.equal(isMedicineEligibleForRecommendation(m, DEFAULT_REGULATORY_RULES), true, `${id} should be selectable in historical records`);
+    assert.equal(isMedicineEligibleForAutoRecommendation(m, DEFAULT_REGULATORY_RULES), false, `${id} must NOT be auto-recommended`);
+  }
+  // Separate formulations verified
+  const cobInj = MEDICINES.find((x) => x.id === 'cobactan');
+  const cobImm = MEDICINES.find((x) => x.id === 'cobactan_lc_imm');
+  const derInj = MEDICINES.find((x) => x.id === 'derilan');
+  const derImm = MEDICINES.find((x) => x.id === 'derilan_imm');
+  assert.deepEqual(cobInj.routes, ['injectable']);
+  assert.deepEqual(cobImm.routes, ['intramammary']);
+  assert.deepEqual(derInj.routes, ['injectable']);
+  assert.deepEqual(derImm.routes, ['intramammary']);
+  assert.notEqual(cobInj.strength, derInj.strength);
+  // Ceftizoxime distinct from Cefotaxime
+  const cz = MEDICINES.find((x) => x.id === 'ceftizoxime');
+  const mc = MEDICINES.find((x) => x.id === 'm_ceft');
+  assert.equal(cz.genericName, 'Ceftizoxime');
+  assert.equal(mc.genericName, 'Ceftizoxime');
+  assert.ok(!cz.activeIngredients.join(' ').toLowerCase().includes('cefotaxime'));
+  assert.ok(!mc.activeIngredients.join(' ').toLowerCase().includes('cefotaxime'));
 });
 
 test('Case 12 & 14: No bacterial growth, yeast/fungi, and subclinical mastitis return ZERO antibiotics', () => {

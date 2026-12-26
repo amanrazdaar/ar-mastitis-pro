@@ -1,14 +1,17 @@
 import {
+  clearDraftSnapshot,
   generateCaseId,
   generateCaseNumber,
   listAllAnimals,
   listAllCases,
   loadClinicalRuleConfig,
+  loadDraftSnapshot,
   loadEvidenceDatabase,
   loadMedicinesMaster,
   loadRegulatoryRules,
   loadSettings,
   saveCaseRecord,
+  saveDraftSnapshot,
   saveSettings,
 } from './db/storage.js';
 import { getAllMedicines } from './data/medicines.js';
@@ -17,7 +20,13 @@ import { runDiagnosticEngine } from './engine/diagnosticEngine.js';
 import { runTreatmentEngine } from './engine/treatmentEngine.js';
 import { getTranslations } from './i18n/index.js';
 import { ICONS } from './utils/icons.js';
-import { createEmptyDraft, escapeHtml, showToast, state } from './ui/store.js';
+import {
+  createEmptyDraft,
+  escapeHtml,
+  showToast,
+  state,
+  updateSaveStatusDom,
+} from './ui/store.js';
 import { renderFirstLaunchModal } from './ui/firstLaunch.js';
 import { renderHomeView } from './ui/home.js';
 import { renderStep1 } from './ui/step1.js';
@@ -28,6 +37,16 @@ import { renderSettingsView } from './ui/settings.js';
 import { renderAboutView } from './ui/about.js';
 import { renderCultureUpdate } from './ui/cultureUpdate.js';
 import { renderAdminPanel } from './ui/admin.js';
+
+let autoSaveTimer = null;
+
+function setSaveState(status, errMsg = '') {
+  state.saveStatus = status;
+  state.saveError = errMsg;
+  if (status === 'saved') state.lastSavedAt = new Date().toISOString();
+  const t = getTranslations(state.settings.language);
+  updateSaveStatusDom(t);
+}
 
 function registerServiceWorker() {
   if (
@@ -57,27 +76,27 @@ async function refreshData() {
   state.complianceAudit = recheckDatabaseCompliance(getAllMedicines(), regulatoryRules);
 }
 
-const actions = {
-  navigate(route) {
-    state.route = route;
-    renderApp();
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  },
-  rerenderShell() {
-    renderApp();
-  },
-  refreshData,
-  startNewExam(prefillAnimal = null) {
-    state.draft = createEmptyDraft(prefillAnimal);
-    state.activeCaseRecord = null;
-    state.route = 'step1';
-    renderApp();
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  },
-  async runAndShowDiagnosis() {
-    const t = getTranslations(state.settings.language);
-    const d = state.draft;
+async function persistDraftNow() {
+  const t = getTranslations(state.settings.language);
+  setSaveState('saving');
+  try {
+    await saveDraftSnapshot(state.draft);
+    state.hasUnsavedDraft = true;
+    setSaveState('saved');
+    return true;
+  } catch (err) {
+    setSaveState('error', err?.message || 'Draft auto-save failed.');
+    showToast(t.saveStatusFailed, 3000);
+    return false;
+  }
+}
 
+async function buildAndPersistCase({ navigateToStep3 = false, isManual = false } = {}) {
+  const t = getTranslations(state.settings.language);
+  const d = state.draft;
+  setSaveState('saving');
+
+  try {
     const engineInput = {
       animal: d.animal,
       symptoms: d.symptoms,
@@ -125,21 +144,112 @@ const actions = {
       notes: d.notes || '',
     };
 
+    // Only flip status to SAVED AFTER IndexedDB actually confirms persistence!
     const saved = await saveCaseRecord(record);
     d.editingCaseId = saved.id;
     d.editingCaseNumber = saved.caseNumber;
     d.createdAt = saved.createdAt;
     state.activeCaseRecord = saved;
+    await clearDraftSnapshot();
+    state.hasUnsavedDraft = false;
     await refreshData();
-    showToast(t.caseSavedToast);
-    state.route = 'step3';
+    setSaveState('saved');
+
+    if (isManual) {
+      showToast(t.saveStatusSaved, 2400);
+    } else if (navigateToStep3) {
+      showToast(t.caseSavedToast, 2200);
+    }
+
+    if (navigateToStep3) {
+      state.route = 'step3';
+      renderApp();
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+    return saved;
+  } catch (err) {
+    setSaveState('error', err?.message || 'Save failed.');
+    showToast(t.saveStatusFailed, 3500);
+    return null;
+  }
+}
+
+const actions = {
+  navigate(route) {
+    // Persist current in-progress draft silently when switching between diagnostic steps
+    if (
+      (state.route === 'step1' || state.route === 'step2') &&
+      (route === 'step1' || route === 'step2')
+    ) {
+      saveDraftSnapshot(state.draft).catch(() => {});
+    }
+    state.route = route;
     renderApp();
     window.scrollTo({ top: 0, behavior: 'auto' });
+  },
+  rerenderShell() {
+    renderApp();
+  },
+  refreshData,
+  scheduleAutoSave() {
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+    setSaveState('saving');
+    autoSaveTimer = setTimeout(() => {
+      autoSaveTimer = null;
+      persistDraftNow();
+    }, 450);
+  },
+  async manualSaveCurrentCase() {
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+    // If on Step 3 and viewing a saved case without editing draft, re-persist activeCaseRecord directly!
+    if (state.route === 'step3' && state.activeCaseRecord) {
+      const t = getTranslations(state.settings.language);
+      setSaveState('saving');
+      try {
+        const saved = await saveCaseRecord(state.activeCaseRecord);
+        state.activeCaseRecord = saved;
+        await refreshData();
+        setSaveState('saved');
+        showToast(t.saveStatusSaved, 2400);
+        return saved;
+      } catch (err) {
+        setSaveState('error', err?.message || 'Save failed.');
+        showToast(t.saveStatusFailed, 3500);
+        return null;
+      }
+    }
+    return buildAndPersistCase({ navigateToStep3: false, isManual: true });
+  },
+  startNewExam(prefillAnimal = null) {
+    state.draft = createEmptyDraft(prefillAnimal);
+    state.activeCaseRecord = null;
+    state.saveStatus = 'idle';
+    state.saveError = '';
+    state.hasUnsavedDraft = false;
+    state.route = 'step1';
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  },
+  resumeSavedDraft() {
+    state.route = 'step1';
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  },
+  async runAndShowDiagnosis() {
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+    await buildAndPersistCase({ navigateToStep3: true, isManual: false });
   },
   openSavedCase(caseId) {
     const found = state.cases.find((c) => c.id === caseId);
     if (!found) return;
     state.activeCaseRecord = found;
+    state.saveStatus = 'saved';
     state.route = 'step3';
     renderApp();
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -151,7 +261,7 @@ const actions = {
       editingCaseId: found.id,
       editingCaseNumber: found.caseNumber,
       createdAt: found.createdAt,
-      animal: { state: 'Haryana', ...found.animal },
+      animal: { state: 'Haryana', animalName: '', ...found.animal },
       symptoms: {
         ...found.symptoms,
         udderSymptoms: [...(found.symptoms?.udderSymptoms || [])],
@@ -179,6 +289,7 @@ const actions = {
       alternativeTreatments: (found.alternativeTreatments || []).map((a) => ({ ...a })),
       notes: found.notes || '',
     };
+    state.saveStatus = 'saved';
     state.route = targetStep;
     renderApp();
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -268,9 +379,29 @@ function renderApp() {
   else if (state.route === 'admin') renderAdminPanel(main, actions);
 }
 
+// Flush draft snapshot immediately when user closes/backgrounds Chrome
+function flushDraftOnExit() {
+  if (state.route === 'step1' || state.route === 'step2') {
+    saveDraftSnapshot(state.draft).catch(() => {});
+  }
+}
+
 async function bootstrap() {
   state.settings = await loadSettings();
   await refreshData();
+
+  const savedDraft = await loadDraftSnapshot();
+  if (savedDraft && savedDraft.animal) {
+    state.draft = savedDraft;
+    state.hasUnsavedDraft = true;
+    state.saveStatus = 'saved';
+  }
+
+  window.addEventListener('pagehide', flushDraftOnExit);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushDraftOnExit();
+  });
+
   registerServiceWorker();
   renderApp();
 

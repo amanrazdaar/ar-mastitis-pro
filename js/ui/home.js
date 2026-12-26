@@ -35,6 +35,21 @@ export function renderHomeView(container, actions) {
       </div>
     </div>
 
+    ${
+      state.hasUnsavedDraft
+        ? `<div class="alert alert-info" style="margin-bottom:12px;">
+             ${ICONS.save(18)}
+             <div style="flex:1;">
+               <strong>${escapeHtml(t.resumeDraftTitle)}</strong>
+               <div class="small" style="margin-top:2px;">${escapeHtml(state.draft.animal?.animalName || state.draft.animal?.animalId || t.resumeDraftDesc)}</div>
+               <button type="button" class="btn btn-primary btn-sm" id="home-resume-draft-btn" style="margin-top:6px;">
+                 ${escapeHtml(t.resumeDraftBtn)}
+               </button>
+             </div>
+           </div>`
+        : ''
+    }
+
     <div class="stat-grid">
       <div class="stat-tile">
         <div class="stat-value">${state.cases.length}</div>
@@ -100,9 +115,11 @@ export function renderHomeView(container, actions) {
     </div>
   `;
 
+  container.querySelector('#home-resume-draft-btn')?.addEventListener('click', () => actions.resumeSavedDraft());
   container.querySelector('#home-start-btn')?.addEventListener('click', () => {
     state.draft = createEmptyDraft();
     state.activeCaseRecord = null;
+    state.hasUnsavedDraft = false;
     actions.navigate('step1');
   });
   container.querySelector('#home-history-btn')?.addEventListener('click', () => actions.navigate('history'));

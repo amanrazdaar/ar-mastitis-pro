@@ -712,13 +712,14 @@ export async function saveCaseRecord(record) {
     animal: {
       ...record.animal,
       animalId: animalKey,
+      animalName: String(record.animal?.animalName || '').trim(),
     },
     updatedAt: now,
   };
 
   await txPut('cases', toSave);
 
-  // Upsert animal profile WITHOUT deleting previous episodes
+  // Upsert animal profile WITHOUT deleting previous episodes or creating duplicates
   // Expandable future farmer-module placeholder (NOT implemented in v1.0)
   const existingAnimal = await txGet('animals', animalKey);
   const allCasesForAnimal = await txGetByIndex('cases', 'by-animal', animalKey);
@@ -730,6 +731,7 @@ export async function saveCaseRecord(record) {
 
   const profile = {
     animalId: animalKey,
+    animalName: toSave.animal.animalName || existingAnimal?.animalName || '',
     species: toSave.animal.species,
     breed: toSave.animal.breed || existingAnimal?.breed || '',
     lactationNumber: toSave.animal.lactationNumber ?? existingAnimal?.lactationNumber ?? null,
@@ -746,6 +748,31 @@ export async function saveCaseRecord(record) {
   await txPut('animals', profile);
 
   return toSave;
+}
+
+// ---- Active Examination Draft Auto-Save (IndexedDB meta store) ----
+export async function saveDraftSnapshot(draft) {
+  if (!draft || typeof draft !== 'object') return false;
+  const payload = { ...draft, draftSavedAt: new Date().toISOString() };
+  await txPut('meta', payload, 'active_draft');
+  return payload.draftSavedAt;
+}
+
+export async function loadDraftSnapshot() {
+  try {
+    const stored = await txGet('meta', 'active_draft');
+    return stored && typeof stored === 'object' ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearDraftSnapshot() {
+  try {
+    await txDelete('meta', 'active_draft');
+  } catch {
+    // ignore
+  }
 }
 
 export async function deleteCaseRecord(caseId) {

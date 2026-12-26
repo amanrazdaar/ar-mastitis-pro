@@ -326,7 +326,7 @@ export const HI = {
   referenceSourcesTitle: 'चिकित्सीय व नियामक संदर्भ',
 
   historyTitle: 'स्थानीय पशु इतिहास',
-  searchAnimalPlaceholder: 'पशु आईडी, नस्ल या केस नंबर खोजें...',
+  searchAnimalPlaceholder: 'पशु का नाम, आईडी, नस्ल या केस नंबर खोजें...',
   allSpecies: 'सभी',
   episodesCount: 'केस',
   addNewEpisode: 'नया केस जोड़ें',
@@ -506,5 +506,17 @@ export const HI = {
   adminTabUpdates: 'अपडेट व रोलबैक',
   addMedicineBtn: 'दवा जोड़ें',
   resetDefaultsBtn: 'डिफ़ॉल्ट रीसेट करें',
+
+  // मैन्युअल सेव + बैकग्राउंड ऑटो-सेव + पशु नाम खोज
+  saveBtnLabel: 'सेव करें',
+  saveStatusSaving: 'सहेजा जा रहा है…',
+  saveStatusSaved: 'सफलतापूर्वक सहेजा गया।',
+  saveStatusFailed: 'सहेजने में विफल — कृपया पुनः प्रयास करें।',
+  saveStatusAutoReady: 'ऑटो-सेव चालू · कभी भी सेव करें',
+  resumeDraftTitle: 'अधूरा जांच ड्राफ्ट उपलब्ध है',
+  resumeDraftDesc: 'बिना डेटा खोए अपनी जांच वहीं से जारी रखें।',
+  resumeDraftBtn: 'ड्राफ्ट जारी रखें',
+  animalNameLabel: 'पशु का नाम',
+  animalNamePlaceholder: 'जैसे: गंगा, लक्ष्मी, रानी',
 };
 

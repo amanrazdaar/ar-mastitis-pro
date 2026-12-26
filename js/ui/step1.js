@@ -3,7 +3,7 @@ import { getAnimalById, getCasesForAnimal } from '../db/storage.js';
 import { evaluateClinicalGroupCompleteness } from '../engine/diagnosticEngine.js';
 import { compressImageFile, formatBytes } from '../utils/imageProcessor.js';
 import { ICONS } from '../utils/icons.js';
-import { escapeHtml, showToast, state } from './store.js';
+import { escapeHtml, renderSaveBarHtml, showToast, state } from './store.js';
 
 const UDDER_IDS = [
   'none',
@@ -134,6 +134,7 @@ export function renderStep1(container, actions) {
 
     container.innerHTML = `
       ${renderStepperHtml(1, t)}
+      ${renderSaveBarHtml(t, ICONS.save(15))}
 
       <div class="card">
         <h2>${escapeHtml(t.step1Title)}</h2>
@@ -203,16 +204,19 @@ export function renderStep1(container, actions) {
 
         <div class="grid-2">
           <div class="field">
+            <label for="s1-animal-name">${escapeHtml(t.animalNameLabel)} <span class="small">(${escapeHtml(t.optional)})</span></label>
+            <input id="s1-animal-name" class="input" type="text" placeholder="${escapeHtml(t.animalNamePlaceholder)}" value="${escapeHtml(d.animal.animalName || '')}" />
+          </div>
+          <div class="field">
             <label for="s1-breed">${escapeHtml(t.breed)} <span class="small">(${escapeHtml(t.optional)})</span></label>
             <input id="s1-breed" class="input" type="text" placeholder="${escapeHtml(t.breedPlaceholder)}" value="${escapeHtml(d.animal.breed)}" />
           </div>
+        </div>
+        <div class="grid-2">
           <div class="field">
             <label for="s1-lact-num">${escapeHtml(t.lactationNumber)}</label>
             <input id="s1-lact-num" class="input" type="number" min="1" max="20" inputmode="numeric" value="${escapeHtml(d.animal.lactationNumber)}" />
           </div>
-        </div>
-
-        <div class="grid-2">
           <div class="field">
             <label for="s1-lact-status">${escapeHtml(t.lactationStatus)}</label>
             <select id="s1-lact-status" class="select">
@@ -221,10 +225,10 @@ export function renderStep1(container, actions) {
                 .join('')}
             </select>
           </div>
-          <div class="field">
-            <label for="s1-calving-date">${escapeHtml(t.calvingDate)}</label>
-            <input id="s1-calving-date" class="input" type="date" value="${escapeHtml(d.animal.calvingDate)}" />
-          </div>
+        </div>
+        <div class="field">
+          <label for="s1-calving-date">${escapeHtml(t.calvingDate)}</label>
+          <input id="s1-calving-date" class="input" type="date" value="${escapeHtml(d.animal.calvingDate)}" />
         </div>
       </div>
 
@@ -350,33 +354,46 @@ export function renderStep1(container, actions) {
     container.querySelectorAll('[data-species]').forEach((btn) => {
       btn.addEventListener('click', () => {
         d.animal.species = btn.getAttribute('data-species');
+        actions.scheduleAutoSave?.();
         paint();
       });
     });
 
     container.querySelector('#s1-state')?.addEventListener('change', (e) => {
       d.animal.state = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#s1-animal-id')?.addEventListener('input', (e) => {
       d.animal.animalId = e.target.value;
+      actions.scheduleAutoSave?.();
+    });
+    container.querySelector('#s1-animal-name')?.addEventListener('input', (e) => {
+      d.animal.animalName = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#s1-breed')?.addEventListener('input', (e) => {
       d.animal.breed = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#s1-lact-num')?.addEventListener('input', (e) => {
       d.animal.lactationNumber = e.target.value ? Number(e.target.value) : '';
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#s1-lact-status')?.addEventListener('change', (e) => {
       d.animal.lactationStatus = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#s1-calving-date')?.addEventListener('change', (e) => {
       d.animal.calvingDate = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#s1-duration')?.addEventListener('change', (e) => {
       d.symptoms.duration = e.target.value;
+      actions.scheduleAutoSave?.();
     });
     container.querySelector('#s1-gen-other')?.addEventListener('input', (e) => {
       d.symptoms.otherGeneralConditionText = e.target.value;
+      actions.scheduleAutoSave?.();
     });
 
     // Existing animal lookup
@@ -386,6 +403,7 @@ export function renderStep1(container, actions) {
       const found = await getAnimalById(id);
       if (found) {
         d.animal.species = found.species;
+        d.animal.animalName = found.animalName || d.animal.animalName || '';
         d.animal.breed = found.breed || d.animal.breed;
         d.animal.state = found.state || d.animal.state;
         if (found.lactationNumber) d.animal.lactationNumber = found.lactationNumber;
@@ -394,6 +412,7 @@ export function renderStep1(container, actions) {
         const cases = await getCasesForAnimal(found.animalId);
         existingCount = cases.length;
         showToast(`${t.existingAnimalFound} ${existingCount}`);
+        actions.scheduleAutoSave?.();
         paint();
       } else {
         existingCount = 0;
@@ -405,18 +424,21 @@ export function renderStep1(container, actions) {
     container.querySelectorAll('[data-udder]').forEach((btn) => {
       btn.addEventListener('click', () => {
         d.symptoms.udderSymptoms = toggleArrayValue(d.symptoms.udderSymptoms, btn.getAttribute('data-udder'), 'none');
+        actions.scheduleAutoSave?.();
         paint();
       });
     });
     container.querySelectorAll('[data-milk]').forEach((btn) => {
       btn.addEventListener('click', () => {
         d.symptoms.milkAppearance = toggleArrayValue(d.symptoms.milkAppearance, btn.getAttribute('data-milk'), 'normal');
+        actions.scheduleAutoSave?.();
         paint();
       });
     });
     container.querySelectorAll('[data-gen]').forEach((btn) => {
       btn.addEventListener('click', () => {
         d.symptoms.generalCondition = toggleArrayValue(d.symptoms.generalCondition, btn.getAttribute('data-gen'), 'normal');
+        actions.scheduleAutoSave?.();
         paint();
       });
     });
@@ -433,6 +455,7 @@ export function renderStep1(container, actions) {
           else set.add(q);
           d.symptoms.affectedQuarters = Array.from(set);
         }
+        actions.scheduleAutoSave?.();
         paint();
       });
     });
@@ -462,6 +485,7 @@ export function renderStep1(container, actions) {
           );
           d.symptoms[slot] = compressed;
           inp.value = '';
+          actions.scheduleAutoSave?.();
           paint();
         } catch {
           showToast(t.photoError || 'Unable to process image.');
@@ -472,10 +496,14 @@ export function renderStep1(container, actions) {
     container.querySelectorAll('[data-photo-del]').forEach((btn) => {
       btn.addEventListener('click', () => {
         d.symptoms[btn.getAttribute('data-photo-del')] = null;
+        actions.scheduleAutoSave?.();
         paint();
       });
     });
 
+    container.querySelector('#btn-manual-save')?.addEventListener('click', () => {
+      actions.manualSaveCurrentCase?.();
+    });
     container.querySelector('#s1-back')?.addEventListener('click', () => actions.navigate('home'));
     container.querySelector('#s1-next')?.addEventListener('click', () => actions.navigate('step2'));
   };

@@ -326,7 +326,7 @@ export const EN = {
   referenceSourcesTitle: 'Medical & Regulatory References',
 
   historyTitle: 'Local Animal History',
-  searchAnimalPlaceholder: 'Search by Animal ID, breed, or case #...',
+  searchAnimalPlaceholder: 'Search by Animal Name, Animal ID, breed, or case #...',
   allSpecies: 'All',
   episodesCount: 'episodes',
   addNewEpisode: 'Add New Episode',
@@ -506,5 +506,17 @@ export const EN = {
   adminTabUpdates: 'Updates & Rollback',
   addMedicineBtn: 'Add Medicine',
   resetDefaultsBtn: 'Reset Defaults',
+
+  // Manual SAVE + Background Auto-Save + Animal Name Search
+  saveBtnLabel: 'SAVE',
+  saveStatusSaving: 'Saving…',
+  saveStatusSaved: 'Saved successfully.',
+  saveStatusFailed: 'Save failed — Please retry.',
+  saveStatusAutoReady: 'Auto-save ready · Tap SAVE anytime',
+  resumeDraftTitle: 'Unsaved Examination Draft Found',
+  resumeDraftDesc: 'Continue where you left off without losing data.',
+  resumeDraftBtn: 'Resume Draft',
+  animalNameLabel: 'Animal Name',
+  animalNamePlaceholder: 'e.g., Ganga, Lakshmi, Rani',
 };
 
